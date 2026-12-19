@@ -4,7 +4,6 @@ import { Question, ReadingText, ExamMode, TopicResult, SavedExam, UserProfile } 
 import { AREA_EXAM_CONFIGS, ACADEMIC_STRUCTURE } from '../constants';
 import { formatQuestionText, parseHTMLTags, getQuestionWeek, getQuestionProcess, getProcessBadgeStyle, getProcessShortName, matchesSubject, getTopicResultForSubject } from '../utils';
 import { PrintExamModal } from '../components/PrintExamModal';
-import { QuizizzGame } from '../components/QuizizzGame';
 import { EditResolutionModal } from '../components/EditResolutionModal';
 
 interface MegaQuizViewProps {
@@ -463,13 +462,10 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
     }
   }, [isReviewMode, candidateQuestions, retakeExam]);
 
-  const [playMode, setPlayMode] = useState<'CLASSIC' | 'QUIZZIZ'>('CLASSIC');
-
   const selectedQuestions = (step === 'WELCOME' || activeQuestions.length === 0) ? candidateQuestions : activeQuestions;
 
-  const handleStartExam = (selectedPlayMode: 'CLASSIC' | 'QUIZZIZ' = 'CLASSIC') => {
+  const handleStartExam = () => {
     if (candidateQuestions.length === 0) return;
-    setPlayMode(selectedPlayMode);
     const examQuestions = [...candidateQuestions];
     setActiveQuestions(examQuestions);
     setAnswers({});
@@ -779,11 +775,11 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
             </div>
           ) : null}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="flex justify-center">
             <button 
-              onClick={() => handleStartExam('CLASSIC')}
+              onClick={handleStartExam}
               disabled={selectedQuestions.length === 0}
-              className={`py-5 px-6 rounded-2xl font-black text-lg shadow-xl transition-all flex items-center justify-center gap-3 ${
+              className={`w-full max-w-md py-5 px-6 rounded-2xl font-black text-lg shadow-xl transition-all flex items-center justify-center gap-3 ${
                 selectedQuestions.length === 0 
                   ? 'bg-gray-100 dark:bg-slate-800 text-gray-400 dark:text-slate-600 cursor-not-allowed shadow-none border border-gray-200 dark:border-slate-700' 
                   : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-200 dark:shadow-none active:scale-[0.98]'
@@ -793,20 +789,6 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
               <span>Examen Tradicional</span>
-            </button>
-
-            <button 
-              onClick={() => handleStartExam('QUIZZIZ')}
-              disabled={selectedQuestions.length === 0}
-              className={`py-5 px-6 rounded-2xl font-black text-lg shadow-xl transition-all flex items-center justify-center gap-3 ${
-                selectedQuestions.length === 0 
-                  ? 'bg-gray-100 dark:bg-slate-800 text-gray-400 dark:text-slate-600 cursor-not-allowed shadow-none border border-gray-200 dark:border-slate-700' 
-                  : 'bg-gradient-to-r from-purple-600 via-pink-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-purple-200 dark:shadow-none active:scale-[0.98]'
-              }`}
-            >
-              <span className="text-lg">🎮</span>
-              <span>Jugar Practix Interactivo</span>
-              <span className="text-sm">⚡</span>
             </button>
           </div>
         </div>
@@ -1260,23 +1242,7 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
         </div>
       )}
 
-      {step === 'QUIZ' && playMode === 'QUIZZIZ' && (
-        <QuizizzGame
-          title={`${mode === 'CUSTOM' ? 'Examen Personalizado' : 'Simulacro General'} - ${selectedArea}`}
-          subtitle="Modo Practix Interactivo"
-          questions={selectedQuestions.map(item => item.question)}
-          readingTexts={readingTexts}
-          userProfile={userProfile}
-          onUpdateQuestion={handleSaveResolution}
-          onToast={onToast}
-          onFinish={(score, total) => {
-            handleFinalize();
-          }}
-          onBack={() => setStep('WELCOME')}
-        />
-      )}
-
-      {step === 'QUIZ' && playMode === 'CLASSIC' && (
+      {step === 'QUIZ' && (
         <div className="space-y-12 pb-32">
           {selectedQuestions.map((item, idx) => (
             <div key={item.question.id} className="bg-white dark:bg-slate-900 rounded-3xl shadow-xl border border-gray-100 dark:border-slate-800 overflow-hidden animate-fade-in">
