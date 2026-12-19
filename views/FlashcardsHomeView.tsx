@@ -257,10 +257,10 @@ const FlashcardsHomeView: React.FC<FlashcardsHomeViewProps> = ({
       <div id="flashcards-home-topics-root" className="space-y-6 animate-fade-in">
         <button 
           onClick={() => setSelectedSubjectName(null)}
-          className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-bold text-xs sm:text-sm min-h-[44px] px-2 py-1 rounded-xl hover:underline"
+          className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-bold text-sm min-h-[48px] px-3 py-1.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M15 19l-7-7 7-7" />
           </svg>
           Volver a Materias
         </button>
@@ -413,10 +413,10 @@ const FlashcardsHomeView: React.FC<FlashcardsHomeViewProps> = ({
     <div className="space-y-6 sm:space-y-8 animate-fade-in">
       <button 
         onClick={handleClearCourse}
-        className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-bold text-xs sm:text-sm min-h-[44px] px-2 py-1 rounded-xl hover:underline"
+        className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-bold text-sm min-h-[48px] px-3 py-1.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M15 19l-7-7 7-7" />
         </svg>
         Volver a Cursos
       </button>

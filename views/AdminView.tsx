@@ -5,6 +5,7 @@ import { ACADEMIC_STRUCTURE, ADMISSION_PROCESSES, DEFAULT_ADMISSION_PROCESS, CEP
 import { formatQuestionText, parseHTMLTags, getQuestionProcess, getProcessBadgeStyle, getProcessShortName, getAvailableProcesses, getOfficialSubjectWeight, ALL_ACADEMIC_SUBJECTS, getAreaBadgeStyle, ACADEMIC_AREAS, getQuestionArea, getQuestionAreas, matchesQuestionArea, FormulaTokenRenderer, renderMathAndHtml, matchesSubject, normalizeSubjectName } from '../utils';
 import { ImageOcclusionModal } from '../components/ImageOcclusionModal';
 import { FormulaBuilderModal, decomposeFormula } from '../components/FormulaBuilderModal';
+import { parseBulkQuestionsWithKeys } from '../utils/questionBulkParser';
 
 interface AdminViewProps {
   questions: Question[];
@@ -399,6 +400,16 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [readingTextId, setReadingTextId] = useState('');
   const [imageUrl, setImageUrl] = useState('');
 
+  // Editor Upload Mode & Bulk Upload State
+  const [editorMode, setEditorMode] = useState<'BULK' | 'INDIVIDUAL'>('BULK');
+  const [bulkQuestionsText, setBulkQuestionsText] = useState('');
+  const [bulkKeysText, setBulkKeysText] = useState('');
+  const [bulkJoinLines, setBulkJoinLines] = useState(true);
+  const [bulkKeyOverrides, setBulkKeyOverrides] = useState<Record<string, number>>({});
+  const [bulkExpOverrides, setBulkExpOverrides] = useState<Record<string, string>>({});
+  const [bulkRemovedIds, setBulkRemovedIds] = useState<Set<string>>(new Set());
+  const [expandedBulkExpId, setExpandedBulkExpId] = useState<string | null>(null);
+
   // Area state: Aplica a TODAS las preguntas (permite seleccionar 1, 2 o las 3 áreas)
   const [questionAreas, setQuestionAreas] = useState<TargetArea[]>(['Biomédicas']);
   const [questionArea, setQuestionArea] = useState<AcademicArea>('Biomédicas');
@@ -539,6 +550,50 @@ const AdminView: React.FC<AdminViewProps> = ({
   const currentCourse = ACADEMIC_STRUCTURE.find(c => c.name === course);
   const availableSubjects = currentCourse?.subjects || [];
 
+  const existingTopicsForSubject = useMemo(() => {
+    if (!subject) return [];
+    const set = new Set<string>();
+    questions.forEach(q => {
+      if (matchesSubject(q.subject, subject) && q.topic) {
+        set.add(q.topic.trim());
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [questions, subject]);
+
+  const bulkParsed = useMemo(() => {
+    const res = parseBulkQuestionsWithKeys(bulkQuestionsText, bulkKeysText, {
+      joinWrappedLines: bulkJoinLines
+    });
+    const items = res.questions
+      .filter(q => !bulkRemovedIds.has(q.id))
+      .map(q => {
+        const overrideKey = bulkKeyOverrides[q.id];
+        const finalCorrectIndex = overrideKey !== undefined ? overrideKey : q.correctIndex;
+        const overrideExp = bulkExpOverrides[q.id];
+        const finalExplanation = overrideExp !== undefined ? overrideExp : q.explanation;
+        return {
+          ...q,
+          correctIndex: finalCorrectIndex,
+          hasKey: finalCorrectIndex !== null,
+          explanation: finalExplanation
+        };
+      });
+    return {
+      ...res,
+      items
+    };
+  }, [bulkQuestionsText, bulkKeysText, bulkJoinLines, bulkKeyOverrides, bulkExpOverrides, bulkRemovedIds]);
+
+  const resetBulkInputs = () => {
+    setBulkQuestionsText('');
+    setBulkKeysText('');
+    setBulkKeyOverrides({});
+    setBulkExpOverrides({});
+    setBulkRemovedIds(new Set());
+    setExpandedBulkExpId(null);
+  };
+
   const resetForm = (full: boolean = true) => {
     setQuestionText('');
     setOptions(['', '', '', '', '']);
@@ -572,9 +627,66 @@ const AdminView: React.FC<AdminViewProps> = ({
     setEditingTextId(null);
   };
 
+  const handleSaveBulkQuestions = (target: 'BANK' | 'QUEUE') => {
+    if (!course || !subject || !topic.trim()) {
+      showToast("Completa Curso, Materia y Tema / Práctica antes de guardar.");
+      return;
+    }
+
+    if ((subject === 'Comprensión Lectora' || subject === 'Inglés Lectura') && !readingTextId) {
+      showToast("Por favor selecciona una lectura asociada para estas preguntas.");
+      return;
+    }
+
+    if (bulkParsed.items.length === 0) {
+      showToast("No se detectaron preguntas válidas. Revisa el formato (1. ... A. ... B. ...).");
+      return;
+    }
+
+    const missingKeyLabels = bulkParsed.items
+      .map((item, idx) => (item.correctIndex === null ? `#${item.questionNumber ?? idx + 1}` : null))
+      .filter((label): label is string => label !== null);
+
+    if (missingKeyLabels.length > 0) {
+      showToast(`Falta la clave en: ${missingKeyLabels.join(', ')}. Pega las claves o haz clic en A-E.`);
+      return;
+    }
+
+    const baseTime = Date.now();
+    const newQuestions: Question[] = bulkParsed.items.map((item, idx) => ({
+      id: crypto.randomUUID(),
+      course,
+      subject,
+      topic: topic.trim(),
+      process: resolvedProcess,
+      questionText: item.questionText,
+      options: item.options,
+      correctIndex: item.correctIndex!,
+      explanation: item.explanation.trim(),
+      readingTextId: readingTextId || undefined,
+      week: week !== '' ? Number(week) : undefined,
+      targetSubject: isOfficialExamCourse ? examTargetSubject : undefined,
+      area: questionAreas.length === 3 ? 'Todas' : questionAreas[0],
+      areas: [...questionAreas],
+      weight: isOfficialExamCourse ? effectiveWeight : undefined,
+      order: 999 + idx,
+      createdAt: baseTime + idx
+    }));
+
+    if (target === 'BANK') {
+      onSaveBatch(newQuestions);
+      resetBulkInputs();
+      showToast(`¡${newQuestions.length} preguntas guardadas directamente en el banco!`);
+    } else {
+      setCurrentBatch(prev => [...prev, ...newQuestions]);
+      resetBulkInputs();
+      showToast(`Se añadieron ${newQuestions.length} preguntas a la cola temporal.`);
+    }
+  };
+
   const handleAddOrUpdate = () => {
-    if (!course || !subject || !topic || !questionText || options.some(o => !o) || !explanation) {
-      showToast("Por favor completa todos los campos.");
+    if (!course || !subject || !topic || !questionText || options.some(o => !o)) {
+      showToast("Por favor completa curso, materia, tema, enunciado y las alternativas.");
       return;
     }
 
@@ -1010,19 +1122,48 @@ const AdminView: React.FC<AdminViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           <div className="lg:col-span-7 space-y-6">
             <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 p-6 md:p-8">
-              <h2 className="text-2xl font-black text-gray-800 dark:text-gray-100 mb-6 flex items-center gap-3">
-                <span className="bg-indigo-600 dark:bg-indigo-700 text-white p-2 rounded-lg">
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                  </svg>
-                </span>
-                {isEditing ? 'Editar Pregunta' : 'Nueva Pregunta'}
-              </h2>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <h2 className="text-2xl font-black text-gray-800 dark:text-gray-100 flex items-center gap-3">
+                  <span className="bg-indigo-600 dark:bg-indigo-700 text-white p-2 rounded-lg">
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                    </svg>
+                  </span>
+                  {isEditing ? 'Editar Pregunta' : 'Subir Preguntas'}
+                </h2>
+
+                {!isEditing && (
+                  <div className="inline-flex bg-gray-100 dark:bg-slate-800 p-1 rounded-xl border border-gray-200 dark:border-slate-700 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => setEditorMode('BULK')}
+                      className={`px-3.5 py-2 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 ${
+                        editorMode === 'BULK'
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-gray-600 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-white'
+                      }`}
+                    >
+                      <span>⚡ Carga Rápida</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditorMode('INDIVIDUAL')}
+                      className={`px-3.5 py-2 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 ${
+                        editorMode === 'INDIVIDUAL'
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-gray-600 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-white'
+                      }`}
+                    >
+                      <span>✏️ Una por Una</span>
+                    </button>
+                  </div>
+                )}
+              </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
                 <div>
                   <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-2">Curso</label>
-                  <select value={course} onChange={(e) => setCourse(e.target.value)} className="w-full bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-3 outline-none dark:text-gray-200">
+                  <select value={course} onChange={(e) => { setCourse(e.target.value); setSubject(''); }} className="w-full bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-3 outline-none dark:text-gray-200">
                     <option value="">Selecciona curso...</option>
                     {ACADEMIC_STRUCTURE.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
                   </select>
@@ -1230,10 +1371,22 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </div>
                   )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-2">Tema / Práctica</label>
-                    <input type="text" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Ej. Ecuaciones" className="w-full bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-3 outline-none dark:text-gray-200" />
+                    <input
+                      type="text"
+                      list="admin-existing-topics"
+                      value={topic}
+                      onChange={(e) => setTopic(e.target.value)}
+                      placeholder="Ej. Ecuaciones o Género Lírico"
+                      className="w-full bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-3 outline-none dark:text-gray-200"
+                    />
+                    <datalist id="admin-existing-topics">
+                      {existingTopicsForSubject.map(t => (
+                        <option key={t} value={t} />
+                      ))}
+                    </datalist>
                   </div>
                   <div>
                     <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-2">Semana (Opc.)</label>
@@ -1251,144 +1404,424 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </select>
                   </div>
                 )}
-                <div className="md:col-span-2">
-                  <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-2">Link Imagen (Opcional)</label>
-                  <input type="url" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://..." className="w-full bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-3 outline-none dark:text-gray-200" />
-                </div>
-              </div>
-
-              {/* LaTeX Guide */}
-              <div className="mb-6 p-4 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800 rounded-xl">
-                <h4 className="text-amber-800 dark:text-amber-300 font-bold text-xs uppercase mb-2">Guía LaTeX</h4>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[10px] font-mono text-amber-700 dark:text-amber-400">
-                  <div className="p-1 bg-white/50 dark:bg-slate-800 rounded">{'Potencia: $x^2$'}</div>
-                  <div className="p-1 bg-white/50 dark:bg-slate-800 rounded">{'Raíz: $\\sqrt{x}$'}</div>
-                  <div className="p-1 bg-white/50 dark:bg-slate-800 rounded">{'Fracción: $\\frac{a}{b}$'}</div>
-                  <div className="p-1 bg-white/50 dark:bg-slate-800 rounded">{'Base: $log_{b}$'}</div>
-                </div>
-              </div>
-
-              <div className="space-y-6">
-                <div>
-                  <div className="flex items-center justify-between mb-2 gap-4 flex-wrap">
-                    <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">Enunciado</label>
-                    <TextFormatterBar targetId="admin-question-text" value={questionText} onChange={setQuestionText} />
+                {(isEditing || editorMode === 'INDIVIDUAL') && (
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-2">Link Imagen (Opcional)</label>
+                    <input type="url" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://..." className="w-full bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-3 outline-none dark:text-gray-200" />
                   </div>
-                  <textarea id="admin-question-text" value={questionText} onChange={(e) => setQuestionText(e.target.value)} className="w-full bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-4 min-h-[100px] outline-none dark:text-gray-200 whitespace-pre-wrap" />
-                </div>
-                <div className="space-y-3">
-                  <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-1">Alternativas</label>
-                  {options.map((opt, idx) => (
-                    <div key={idx} className="flex flex-col gap-2 p-3 bg-gray-50 dark:bg-slate-800/50 rounded-xl border dark:border-slate-700">
-                      <div className="flex items-center justify-between gap-4 flex-wrap">
-                        <span className="text-xs font-bold text-gray-400 dark:text-gray-550">Alternativa {String.fromCharCode(65 + idx)}</span>
-                        <TextFormatterBar targetId={`admin-opt-text-${idx}`} value={opt} onChange={(val) => handleOptionChange(idx, val)} />
-                      </div>
-                      <div className="flex gap-3 items-center">
-                        <input type="radio" name="correct" checked={correctIndex === idx} onChange={() => setCorrectIndex(idx)} className="w-5 h-5 accent-indigo-600 shrink-0" />
-                        <textarea id={`admin-opt-text-${idx}`} value={opt} onChange={(e) => handleOptionChange(idx, e.target.value)} placeholder={`Alt ${String.fromCharCode(65 + idx)}`} className="flex-grow bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-lg p-3 outline-none dark:text-gray-200 min-h-[50px] whitespace-pre-wrap" />
-                      </div>
-                      <div className="flex gap-3 items-center pl-8">
-                        <span className="text-xs text-gray-400 font-bold uppercase">Img:</span>
-                        <input type="url" value={optionsImageUrls[idx]} onChange={(e) => handleOptionImageUrlChange(idx, e.target.value)} placeholder="Link imagen (opcional)" className="flex-grow bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-lg p-2 text-sm outline-none dark:text-gray-200" />
-                      </div>
+                )}
+              </div>
+
+              {!isEditing && editorMode === 'BULK' ? (
+                <div className="space-y-5 animate-fade-in">
+                  <div className="p-4 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/60 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <p className="text-xs font-black text-indigo-900 dark:text-indigo-200">
+                        ⚡ Pega tus preguntas numeradas y luego sus claves (sin solución obligatoria)
+                      </p>
+                      <p className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80">
+                        Formato aceptado: <code className="px-1 py-0.5 bg-white/80 dark:bg-slate-800 rounded">1. Enunciado... A. ... B. ... C. ... D. ... E. ...</code> y claves como <code className="px-1 py-0.5 bg-white/80 dark:bg-slate-800 rounded">1A 2C 3D</code>.
+                      </p>
                     </div>
-                  ))}
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-2 gap-4 flex-wrap">
-                    <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">Explicación</label>
-                    <TextFormatterBar targetId="admin-explanation-text" value={explanation} onChange={setExplanation} />
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBulkQuestionsText(`1. Un grupo de estudiantes debate acerca de los textos
+literarios y puntualmente acerca del género lírico. ¿Cuál
+de las siguientes alternativas NO pertenece a dicho
+género?
+A. Predomina el uso de la primera persona.
+B. Algunos subgéneros son la elegía y la canción.
+C. Se caracteriza por ser textos objetivos.
+D. Es una expresión literaria escrita en verso.
+E. Se clasifica en líricos antiguos y modernos.
+2. En una reflexión sobre el amor idealizado, un estudiante
+afirma sobre la composición poética del “Yaraví I”: “La
+amada aparece como inaccesible, pero determinante”.
+¿Qué aspecto sustenta mejor esta interpretación?
+A. La idealización de las virtudes de la amada
+B. La ausencia de diálogo directo entre ambos
+C. La insistencia de un amor imposible y doliente
+D. La descripción objetiva del rechazo profundo
+E. La presencia de símbolos naturales de unión`);
+                          setBulkKeysText('1C 2C');
+                          setBulkKeyOverrides({});
+                          setBulkExpOverrides({});
+                          setBulkRemovedIds(new Set());
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700 text-[11px] font-black text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100/60 dark:hover:bg-slate-700 transition-colors"
+                      >
+                        Pegar ejemplo
+                      </button>
+                      {(bulkQuestionsText || bulkKeysText) && (
+                        <button
+                          type="button"
+                          onClick={resetBulkInputs}
+                          className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-[11px] font-bold text-gray-500 dark:text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+                        >
+                          Limpiar
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <textarea id="admin-explanation-text" value={explanation} onChange={(e) => setExplanation(e.target.value)} className="w-full bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-4 min-h-[80px] outline-none dark:text-gray-200 whitespace-pre-wrap mb-2" />
-                  <input type="url" value={explanationImageUrl} onChange={(e) => setExplanationImageUrl(e.target.value)} placeholder="Link imagen resolución (opcional)" className="w-full bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-3 outline-none dark:text-gray-200" />
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                      <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">
+                        1. Preguntas y Alternativas
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-gray-600 dark:text-gray-300 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={bulkJoinLines}
+                          onChange={(e) => setBulkJoinLines(e.target.checked)}
+                          className="w-3.5 h-3.5 rounded accent-indigo-600"
+                        />
+                        Unir saltos de línea al copiar de PDF
+                      </label>
+                    </div>
+                    <textarea
+                      value={bulkQuestionsText}
+                      onChange={(e) => {
+                        setBulkQuestionsText(e.target.value);
+                        setBulkRemovedIds(new Set());
+                      }}
+                      placeholder={`1. Un grupo de estudiantes debate acerca de los textos literarios...\nA. Predomina el uso de la primera persona.\nB. Algunos subgéneros son la elegía y la canción.\nC. Se caracteriza por ser textos objetivos.\nD. Es una expresión literaria escrita en verso.\nE. Se clasifica en líricos antiguos y modernos.\n2. En una reflexión sobre el amor idealizado...`}
+                      className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-2xl p-4 min-h-[270px] outline-none text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 font-mono text-xs leading-relaxed focus:border-indigo-500"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                      <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">
+                        2. Claves de Respuesta (Opcional si ya están al final del texto)
+                      </label>
+                      {Object.keys(bulkParsed.parsedKeysByNumber).length > 0 && (
+                        <span className="text-[11px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 px-2.5 py-0.5 rounded-lg">
+                          ✓ {Object.keys(bulkParsed.parsedKeysByNumber).length} claves detectadas
+                        </span>
+                      )}
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={bulkKeysText}
+                      onChange={(e) => {
+                        setBulkKeysText(e.target.value);
+                        setBulkKeyOverrides({});
+                      }}
+                      placeholder="Ej: 1A 2A 3C 4D 5E (también acepta 1. A, 2. B o 1A2B3C)"
+                      className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl p-3.5 outline-none text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 font-mono text-xs sm:text-sm focus:border-indigo-500"
+                    />
+                    <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1.5">
+                      La solución/explicación es opcional. Si necesitas ajustar alguna clave o añadir una solución puntual, hazlo directo en la vista previa.
+                    </p>
+                  </div>
                 </div>
-                <button onClick={handleAddOrUpdate} className="w-full py-4 rounded-xl font-bold bg-indigo-600 text-white hover:bg-indigo-700 shadow-lg transition-all">
-                  {isEditing ? 'Actualizar Pregunta' : 'Añadir a la lista temporal'}
-                </button>
-              </div>
+              ) : (
+                <>
+                  {/* LaTeX Guide */}
+                  <div className="mb-6 p-4 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800 rounded-xl">
+                    <h4 className="text-amber-800 dark:text-amber-300 font-bold text-xs uppercase mb-2">Guía LaTeX</h4>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[10px] font-mono text-amber-700 dark:text-amber-400">
+                      <div className="p-1 bg-white/50 dark:bg-slate-800 rounded">{'Potencia: $x^2$'}</div>
+                      <div className="p-1 bg-white/50 dark:bg-slate-800 rounded">{'Raíz: $\\sqrt{x}$'}</div>
+                      <div className="p-1 bg-white/50 dark:bg-slate-800 rounded">{'Fracción: $\\frac{a}{b}$'}</div>
+                      <div className="p-1 bg-white/50 dark:bg-slate-800 rounded">{'Base: $log_{b}$'}</div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-6">
+                    <div>
+                      <div className="flex items-center justify-between mb-2 gap-4 flex-wrap">
+                        <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">Enunciado</label>
+                        <TextFormatterBar targetId="admin-question-text" value={questionText} onChange={setQuestionText} />
+                      </div>
+                      <textarea id="admin-question-text" value={questionText} onChange={(e) => setQuestionText(e.target.value)} className="w-full bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-4 min-h-[100px] outline-none dark:text-gray-200 whitespace-pre-wrap" />
+                    </div>
+                    <div className="space-y-3">
+                      <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-1">Alternativas</label>
+                      {options.map((opt, idx) => (
+                        <div key={idx} className="flex flex-col gap-2 p-3 bg-gray-50 dark:bg-slate-800/50 rounded-xl border dark:border-slate-700">
+                          <div className="flex items-center justify-between gap-4 flex-wrap">
+                            <span className="text-xs font-bold text-gray-400 dark:text-gray-550">Alternativa {String.fromCharCode(65 + idx)}</span>
+                            <TextFormatterBar targetId={`admin-opt-text-${idx}`} value={opt} onChange={(val) => handleOptionChange(idx, val)} />
+                          </div>
+                          <div className="flex gap-3 items-center">
+                            <input type="radio" name="correct" checked={correctIndex === idx} onChange={() => setCorrectIndex(idx)} className="w-5 h-5 accent-indigo-600 shrink-0" />
+                            <textarea id={`admin-opt-text-${idx}`} value={opt} onChange={(e) => handleOptionChange(idx, e.target.value)} placeholder={`Alt ${String.fromCharCode(65 + idx)}`} className="flex-grow bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-lg p-3 outline-none dark:text-gray-200 min-h-[50px] whitespace-pre-wrap" />
+                          </div>
+                          <div className="flex gap-3 items-center pl-8">
+                            <span className="text-xs text-gray-400 font-bold uppercase">Img:</span>
+                            <input type="url" value={optionsImageUrls[idx]} onChange={(e) => handleOptionImageUrlChange(idx, e.target.value)} placeholder="Link imagen (opcional)" className="flex-grow bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-lg p-2 text-sm outline-none dark:text-gray-200" />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-2 gap-4 flex-wrap">
+                        <label className="block text-xs font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">Explicación (Opcional)</label>
+                        <TextFormatterBar targetId="admin-explanation-text" value={explanation} onChange={setExplanation} />
+                      </div>
+                      <textarea id="admin-explanation-text" value={explanation} onChange={(e) => setExplanation(e.target.value)} placeholder="Opcional: escribe el sustento o déjalo vacío..." className="w-full bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-4 min-h-[80px] outline-none dark:text-gray-200 whitespace-pre-wrap mb-2" />
+                      <input type="url" value={explanationImageUrl} onChange={(e) => setExplanationImageUrl(e.target.value)} placeholder="Link imagen resolución (opcional)" className="w-full bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-3 outline-none dark:text-gray-200" />
+                    </div>
+                    <button onClick={handleAddOrUpdate} className="w-full py-4 rounded-xl font-bold bg-indigo-600 text-white hover:bg-indigo-700 shadow-lg transition-all">
+                      {isEditing ? 'Actualizar Pregunta' : 'Añadir a la lista temporal'}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
           <div className="lg:col-span-5 space-y-6">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 p-6 md:p-8">
-              <div className="flex items-center justify-between mb-6">
-                <h3 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
-                  Cola de Nuevas: 
-                  <span className="bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 px-3 py-1 rounded-full text-sm">
-                    {currentBatch.length}
-                  </span>
-                </h3>
-                {isBatchStarted && (
-                  <button onClick={handleSaveAllBatch} className="bg-emerald-600 dark:bg-emerald-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold hover:bg-emerald-700 dark:hover:bg-emerald-600 transition-all shadow-md shadow-emerald-100 dark:shadow-none active:scale-95">
-                    Guardar Todo
-                  </button>
-                )}
-              </div>
-              <div className="max-h-[30vh] overflow-y-auto space-y-3 pr-2 scrollbar-thin">
-                {currentBatch.map((q, idx) => (
-                  <div key={q.id} className="p-4 bg-gray-50 dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-xl">
-                    <div className="flex justify-between items-start gap-3">
-                      <span className="text-indigo-600 dark:text-indigo-400 font-bold text-xs uppercase">Pregunta {idx + 1}</span>
-                      <button 
-                        onClick={() => setCurrentBatch(prev => prev.filter(item => item.id !== q.id))}
-                        className="text-gray-300 dark:text-gray-600 hover:text-rose-500 dark:hover:text-rose-400 transition-colors"
+            {!isEditing && editorMode === 'BULK' && (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 p-6 md:p-7 space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <h3 className="text-lg font-black text-gray-800 dark:text-gray-100 flex items-center gap-2">
+                      <span>Vista Previa del Lote</span>
+                      <span className="bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 px-2.5 py-0.5 rounded-full text-xs font-black">
+                        {bulkParsed.items.length}
+                      </span>
+                    </h3>
+                    {bulkParsed.items.length > 0 && (
+                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                        {bulkParsed.items.filter(i => i.hasKey).length} de {bulkParsed.items.length} con clave asignada
+                      </p>
+                    )}
+                  </div>
+
+                  {bulkParsed.items.length > 0 && (
+                    <div className="flex items-center gap-1.5">
+                      {bulkParsed.items.every(i => i.hasKey) ? (
+                        <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          ✓ Todas listas
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                          ⚠️ Faltan claves
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {bulkParsed.items.length === 0 ? (
+                  <div className="p-6 text-center bg-gray-50 dark:bg-slate-800/50 rounded-xl border border-dashed border-gray-200 dark:border-slate-700 text-xs text-gray-400 dark:text-gray-500 space-y-1.5">
+                    <p className="font-bold text-gray-500 dark:text-gray-400">Pega tus preguntas a la izquierda</p>
+                    <p>Se detectarán automáticamente los números, enunciados, alternativas A-E y sus claves.</p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="max-h-[48vh] overflow-y-auto space-y-3 pr-1 scrollbar-thin">
+                      {bulkParsed.items.map((item, idx) => {
+                        const isExpOpen = expandedBulkExpId === item.id;
+                        return (
+                          <div
+                            key={item.id}
+                            className={`p-4 rounded-xl border text-xs space-y-2.5 transition-all ${
+                              item.hasKey
+                                ? 'bg-gray-50/90 dark:bg-slate-800/70 border-gray-200 dark:border-slate-700'
+                                : 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800/70'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-black text-[10px]">
+                                  #{item.questionNumber ?? idx + 1}
+                                </span>
+                                {item.hasKey ? (
+                                  <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-black text-[10px] border border-emerald-200 dark:border-emerald-800">
+                                    Clave: {String.fromCharCode(65 + item.correctIndex!)}
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 font-black text-[10px] border border-amber-300 dark:border-amber-800">
+                                    Selecciona clave ↓
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedBulkExpId(isExpOpen ? null : item.id)}
+                                  className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline px-1.5 py-0.5"
+                                  title="Añadir o editar solución opcional"
+                                >
+                                  {item.explanation ? 'Editar solución' : '+ Solución'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setBulkRemovedIds(prev => new Set(prev).add(item.id))}
+                                  className="text-gray-400 hover:text-rose-500 p-0.5 transition-colors"
+                                  title="Quitar de este lote"
+                                >
+                                  <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                                    <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l1.293 1.293a1 1 0 01-1.414 1.414L10 11.414l-1.293 1.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+                                  </svg>
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="font-semibold text-gray-800 dark:text-gray-100 leading-relaxed whitespace-pre-wrap">
+                              {formatQuestionText(item.questionText)}
+                            </div>
+
+                            <div className="space-y-1">
+                              {item.options.map((opt, oIdx) => {
+                                const isCorrect = item.correctIndex === oIdx;
+                                const letter = String.fromCharCode(65 + oIdx);
+                                return (
+                                  <button
+                                    key={oIdx}
+                                    type="button"
+                                    onClick={() => setBulkKeyOverrides(prev => ({ ...prev, [item.id]: oIdx }))}
+                                    className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] transition-all flex items-start gap-2 ${
+                                      isCorrect
+                                        ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 font-bold'
+                                        : 'bg-white dark:bg-slate-900 border-gray-200 dark:border-slate-700/80 text-gray-600 dark:text-gray-300 hover:border-indigo-400'
+                                    }`}
+                                    title={`Marcar ${letter} como correcta`}
+                                  >
+                                    <span className={`font-black shrink-0 ${isCorrect ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'}`}>
+                                      {letter}.
+                                    </span>
+                                    <span className="flex-1">{parseHTMLTags(opt)}</span>
+                                    {isCorrect && <span className="text-emerald-600 dark:text-emerald-400 font-black shrink-0">✓</span>}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {isExpOpen && (
+                              <div className="pt-1">
+                                <textarea
+                                  rows={2}
+                                  value={item.explanation}
+                                  onChange={(e) => setBulkExpOverrides(prev => ({ ...prev, [item.id]: e.target.value }))}
+                                  placeholder="Solución opcional para esta pregunta..."
+                                  className="w-full bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-lg p-2 text-[11px] outline-none text-gray-800 dark:text-gray-100 focus:border-indigo-500"
+                                />
+                              </div>
+                            )}
+
+                            {!isExpOpen && item.explanation && (
+                              <p className="text-[11px] text-indigo-600 dark:text-indigo-400 italic line-clamp-2">
+                                Solución: {item.explanation}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t border-gray-100 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => handleSaveBulkQuestions('BANK')}
+                        className="w-full py-3.5 rounded-xl font-black text-sm bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg transition-all active:scale-95 flex items-center justify-center gap-2"
                       >
-                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                          <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l1.293 1.293a1 1 0 01-1.414 1.414L10 11.414l-1.293 1.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+                        <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                         </svg>
+                        <span>Guardar {bulkParsed.items.length} Preguntas en el Banco</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveBulkQuestions('QUEUE')}
+                        className="w-full py-2.5 rounded-xl font-bold text-xs bg-indigo-50 hover:bg-indigo-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-slate-700 transition-all"
+                      >
+                        O añadir a la Cola Temporal
                       </button>
                     </div>
-                    <p className="text-gray-700 dark:text-gray-300 text-sm font-medium line-clamp-2 mt-1">{parseHTMLTags(q.questionText)}</p>
-                    <div className="mt-2 text-[10px] text-gray-400 uppercase font-black tracking-tighter flex items-center gap-1.5 flex-wrap">
-                      <span>{q.subject}</span>
-                      {q.targetSubject && (
-                        <span className="bg-emerald-100 dark:bg-emerald-950 font-black text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 rounded text-[8px] border border-emerald-200 dark:border-emerald-800">
-                          {q.targetSubject} {q.weight ? `• ${q.weight.toFixed(3)} pts` : ''}
-                        </span>
-                      )}
-                      {q.area && (
-                        <span className="bg-purple-100 dark:bg-purple-950 font-black text-purple-700 dark:text-purple-300 px-1.5 py-0.5 rounded text-[8px] border border-purple-200 dark:border-purple-800">
-                          {q.area}
-                        </span>
-                      )}
-                      {(() => {
-                        const proc = getQuestionProcess(q);
-                        const style = getProcessBadgeStyle(proc);
-                        return (
-                          <span className={`${style.bg} ${style.text} ${style.border} border font-black px-1.5 py-0.5 rounded text-[8px] flex items-center gap-0.5`}>
-                            <span>{proc}</span>
-                          </span>
-                        );
-                      })()}
-                      {q.week !== undefined && q.week !== null && (
-                        <span className="bg-indigo-50 dark:bg-indigo-950 font-black text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded text-[8px]">
-                          Semana {q.week}
-                        </span>
-                      )}
-                      {q.readingTextId ? <span>• Con Lectura</span> : ''}
-                    </div>
-                  </div>
-                ))}
+                  </>
+                )}
               </div>
-            </div>
+            )}
 
-            <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 p-6 md:p-8 sticky top-[100px]">
-              <h3 className="text-xl font-bold text-gray-800 dark:text-gray-100 mb-6 flex items-center gap-2">Vista Previa Real</h3>
-              <div ref={previewRef} className="space-y-4 max-h-[40vh] overflow-y-auto pr-2">
-                <div className="p-4 bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl text-sm whitespace-pre-wrap">
-                  {questionText ? formatQuestionText(questionText) : <span className="text-gray-400 italic">Escribe algo...</span>}
+            {(isBatchStarted || isEditing || editorMode === 'INDIVIDUAL') && (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 p-6 md:p-8">
+                <div className="flex items-center justify-between mb-6">
+                  <h3 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
+                    Cola de Nuevas: 
+                    <span className="bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 px-3 py-1 rounded-full text-sm">
+                      {currentBatch.length}
+                    </span>
+                  </h3>
+                  {isBatchStarted && (
+                    <button onClick={handleSaveAllBatch} className="bg-emerald-600 dark:bg-emerald-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold hover:bg-emerald-700 dark:hover:bg-emerald-600 transition-all shadow-md shadow-emerald-100 dark:shadow-none active:scale-95">
+                      Guardar Todo
+                    </button>
+                  )}
                 </div>
-                <div className="space-y-2">
-                  {options.map((opt, i) => opt && (
-                    <div key={i} className="p-3 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-lg text-xs whitespace-pre-wrap flex items-center gap-2">
-                      <span className="font-bold opacity-50">{String.fromCharCode(65 + i)})</span>
-                      <span>{parseHTMLTags(opt)}</span>
+                <div className="max-h-[30vh] overflow-y-auto space-y-3 pr-2 scrollbar-thin">
+                  {currentBatch.map((q, idx) => (
+                    <div key={q.id} className="p-4 bg-gray-50 dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-xl">
+                      <div className="flex justify-between items-start gap-3">
+                        <span className="text-indigo-600 dark:text-indigo-400 font-bold text-xs uppercase">Pregunta {idx + 1}</span>
+                        <button 
+                          onClick={() => setCurrentBatch(prev => prev.filter(item => item.id !== q.id))}
+                          className="text-gray-300 dark:text-gray-600 hover:text-rose-500 dark:hover:text-rose-400 transition-colors"
+                        >
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                            <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l1.293 1.293a1 1 0 01-1.414 1.414L10 11.414l-1.293 1.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+                          </svg>
+                        </button>
+                      </div>
+                      <p className="text-gray-700 dark:text-gray-300 text-sm font-medium line-clamp-2 mt-1">{parseHTMLTags(q.questionText)}</p>
+                      <div className="mt-2 text-[10px] text-gray-400 uppercase font-black tracking-tighter flex items-center gap-1.5 flex-wrap">
+                        <span>{q.subject}</span>
+                        {q.targetSubject && (
+                          <span className="bg-emerald-100 dark:bg-emerald-950 font-black text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 rounded text-[8px] border border-emerald-200 dark:border-emerald-800">
+                            {q.targetSubject} {q.weight ? `• ${q.weight.toFixed(3)} pts` : ''}
+                          </span>
+                        )}
+                        {q.area && (
+                          <span className="bg-purple-100 dark:bg-purple-950 font-black text-purple-700 dark:text-purple-300 px-1.5 py-0.5 rounded text-[8px] border border-purple-200 dark:border-purple-800">
+                            {q.area}
+                          </span>
+                        )}
+                        {(() => {
+                          const proc = getQuestionProcess(q);
+                          const style = getProcessBadgeStyle(proc);
+                          return (
+                            <span className={`${style.bg} ${style.text} ${style.border} border font-black px-1.5 py-0.5 rounded text-[8px] flex items-center gap-0.5`}>
+                              <span>{proc}</span>
+                            </span>
+                          );
+                        })()}
+                        {q.week !== undefined && q.week !== null && (
+                          <span className="bg-indigo-50 dark:bg-indigo-950 font-black text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded text-[8px]">
+                            Semana {q.week}
+                          </span>
+                        )}
+                        {q.readingTextId ? <span>• Con Lectura</span> : ''}
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
-            </div>
+            )}
+
+            {(isEditing || editorMode === 'INDIVIDUAL') && (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-800 p-6 md:p-8 sticky top-[100px]">
+                <h3 className="text-xl font-bold text-gray-800 dark:text-gray-100 mb-6 flex items-center gap-2">Vista Previa Real</h3>
+                <div ref={previewRef} className="space-y-4 max-h-[40vh] overflow-y-auto pr-2">
+                  <div className="p-4 bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-xl text-sm whitespace-pre-wrap">
+                    {questionText ? formatQuestionText(questionText) : <span className="text-gray-400 italic">Escribe algo...</span>}
+                  </div>
+                  <div className="space-y-2">
+                    {options.map((opt, i) => opt && (
+                      <div key={i} className="p-3 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-lg text-xs whitespace-pre-wrap flex items-center gap-2">
+                        <span className="font-bold opacity-50">{String.fromCharCode(65 + i)})</span>
+                        <span>{parseHTMLTags(opt)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

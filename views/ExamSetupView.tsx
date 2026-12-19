@@ -171,10 +171,10 @@ const ExamSetupView: React.FC<ExamSetupViewProps> = ({
       <div className="bg-white dark:bg-[#020b38] rounded-2xl sm:rounded-3xl shadow-xl border border-gray-100 dark:border-indigo-900/60 p-4 sm:p-6 md:p-10">
         <button 
           onClick={onCancel} 
-          className="mb-4 sm:mb-6 text-indigo-600 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-indigo-100 dark:border-indigo-900/50 font-bold flex items-center gap-2 transition-all text-sm min-h-[44px] px-3.5 py-1.5 rounded-xl shadow-sm"
+          className="mb-4 sm:mb-6 text-indigo-600 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-indigo-100 dark:border-indigo-900/50 font-black flex items-center gap-2.5 transition-all text-base min-h-[48px] px-4 py-2 rounded-xl shadow-sm"
         >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+          <svg className="w-6 h-6 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
           </svg>
           Volver
         </button>

@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Question, AcademicArea, TargetArea } from '../types';
 import { CEPRE_BASE_TYPES } from '../constants';
 import { ALL_ACADEMIC_SUBJECTS, getOfficialSubjectWeight, formatQuestionText, parseHTMLTags, getAreaBadgeStyle } from '../utils';
+import { parseBulkQuestionsWithKeys } from '../utils/questionBulkParser';
 
 interface UploadExamQuestionsModalProps {
   isOpen: boolean;
@@ -75,10 +76,13 @@ export const UploadExamQuestionsModal: React.FC<UploadExamQuestionsModalProps> =
 
   // Bulk Input State
   const [bulkText, setBulkText] = useState('');
+  const [bulkKeysText, setBulkKeysText] = useState('');
   const [bulkParsedQuestions, setBulkParsedQuestions] = useState<Array<{
+    questionNumber?: number | null;
     questionText: string;
     options: string[];
     correctIndex: number;
+    hasKey?: boolean;
     explanation: string;
   }>>([]);
 
@@ -176,110 +180,34 @@ export const UploadExamQuestionsModal: React.FC<UploadExamQuestionsModalProps> =
       // Not JSON, continue to text parsing
     }
 
-    // Parse natural text format
-    const lines = bulkText.split('\n');
-    const questions: Array<{
-      questionText: string;
-      options: string[];
-      correctIndex: number;
-      explanation: string;
-    }> = [];
+    // Parse natural text + compact keys format (e.g. 1A 2A 3A...)
+    const parsedResult = parseBulkQuestionsWithKeys(bulkText, bulkKeysText, {
+      joinWrappedLines: true
+    });
 
-    let currentQText: string[] = [];
-    let currentOpts: string[] = [];
-    let currentCorrect = 0;
-    let currentExp: string[] = [];
-    let state: 'QUESTION' | 'OPTIONS' | 'EXP' = 'QUESTION';
-
-    const commitQuestion = () => {
-      if (currentQText.length > 0 && currentOpts.length >= 2) {
-        // Complete options up to 5 if needed
-        while (currentOpts.length < 5) {
-          currentOpts.push(`Opción ${String.fromCharCode(65 + currentOpts.length)}`);
-        }
-        questions.push({
-          questionText: currentQText.join('\n').trim(),
-          options: currentOpts.slice(0, 5),
-          correctIndex: Math.min(Math.max(0, currentCorrect), currentOpts.length - 1),
-          explanation: currentExp.join('\n').trim() || `Clave correcta: ${String.fromCharCode(65 + currentCorrect)}`
-        });
-      }
-      currentQText = [];
-      currentOpts = [];
-      currentCorrect = 0;
-      currentExp = [];
-      state = 'QUESTION';
-    };
-
-    const optRegex = /^\s*([A-Ea-e1-5])[)\].\-:]\s*(.*)$/;
-    const answerRegex = /^\s*(?:respuesta|clave|rpta|correcta|solución|solucion)\s*[:=\-]\s*([A-Ea-e1-5])/i;
-    const explanationRegex = /^\s*(?:explicación|explicacion|solución|solucion|sustento|resolución|resolucion)\s*[:=\-]\s*(.*)$/i;
-    const questionNumberRegex = /^\s*(?:pregunta\s+)?(\d{1,3})[.)\-:]\s*(.*)$/i;
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-
-      // Check if it is an explicit Answer line
-      const ansMatch = trimmed.match(answerRegex);
-      if (ansMatch) {
-        const letter = ansMatch[1].toUpperCase();
-        if (['A', 'B', 'C', 'D', 'E'].includes(letter)) {
-          currentCorrect = letter.charCodeAt(0) - 65;
-        } else if (['1', '2', '3', '4', '5'].includes(letter)) {
-          currentCorrect = parseInt(letter) - 1;
-        }
-        continue;
-      }
-
-      // Check if it is an Explanation line
-      const expMatch = trimmed.match(explanationRegex);
-      if (expMatch) {
-        state = 'EXP';
-        currentExp.push(expMatch[1]);
-        continue;
-      }
-
-      // Check if it is an Option (A, B, C, D, E)
-      const optMatch = trimmed.match(optRegex);
-      if (optMatch && (state === 'QUESTION' || state === 'OPTIONS')) {
-        state = 'OPTIONS';
-        currentOpts.push(optMatch[2].trim());
-        continue;
-      }
-
-      // Check if it starts a new question with a number like "1.", "2)", "Pregunta 3:"
-      const qNumMatch = trimmed.match(questionNumberRegex);
-      if (qNumMatch && currentOpts.length >= 2) {
-        commitQuestion();
-        currentQText.push(qNumMatch[2] ? qNumMatch[2].trim() : trimmed);
-        state = 'QUESTION';
-        continue;
-      }
-
-      // Append to current section
-      if (state === 'EXP') {
-        currentExp.push(trimmed);
-      } else if (state === 'OPTIONS') {
-        // Line continuation of option or explanation
-        if (currentOpts.length > 0) {
-          currentOpts[currentOpts.length - 1] += ' ' + trimmed;
-        }
-      } else {
-        currentQText.push(trimmed);
-      }
-    }
-
-    commitQuestion();
-
-    if (questions.length === 0) {
+    if (parsedResult.questions.length === 0) {
       if (onToast) onToast('No se pudieron reconocer preguntas estructuradas. Asegúrate de incluir opciones A, B, C, D, E.');
       return;
     }
 
-    setBulkParsedQuestions(questions);
-    if (onToast) onToast(`¡Listo! Se reconocieron ${questions.length} preguntas.`);
+    const mapped = parsedResult.questions.map(q => ({
+      questionNumber: q.questionNumber,
+      questionText: q.questionText,
+      options: q.options,
+      correctIndex: q.correctIndex ?? 0,
+      hasKey: q.hasKey,
+      explanation: q.explanation
+    }));
+
+    setBulkParsedQuestions(mapped);
+    const missingKeys = mapped.filter(q => !q.hasKey).length;
+    if (onToast) {
+      if (missingKeys > 0) {
+        onToast(`Se detectaron ${mapped.length} preguntas (${missingKeys} sin clave; revisa las claves antes de agregar).`);
+      } else {
+        onToast(`¡Listo! Se reconocieron ${mapped.length} preguntas con sus claves.`);
+      }
+    }
   };
 
   // Add all bulk parsed questions to queue
@@ -301,7 +229,7 @@ export const UploadExamQuestionsModal: React.FC<UploadExamQuestionsModalProps> =
       questionText: q.questionText,
       options: q.options,
       correctIndex: q.correctIndex,
-      explanation: q.explanation || `Clave correcta: ${String.fromCharCode(65 + q.correctIndex)}`,
+      explanation: q.explanation ? q.explanation.trim() : '',
       order: questionsQueue.length + idx + 1,
       createdAt: Date.now(),
       week: week !== '' ? Number(week) : undefined,
@@ -312,9 +240,10 @@ export const UploadExamQuestionsModal: React.FC<UploadExamQuestionsModalProps> =
       weight: currentWeight
     }));
 
-    setQuestionsQueue(prev => [...prev, newQs]);
+    setQuestionsQueue(prev => [...prev, ...newQs]);
     setBulkParsedQuestions([]);
     setBulkText('');
+    setBulkKeysText('');
     if (onToast) onToast(`Se añadieron ${newQs.length} preguntas de ${targetSubject} a la cola.`);
   };
 
@@ -652,8 +581,21 @@ Explicación: El Joule (J) es la unidad del Sistema Internacional para energía 
                     rows={8}
                     value={bulkText}
                     onChange={(e) => setBulkText(e.target.value)}
-                    placeholder={`Pega aquí tus preguntas de ${targetSubject}...\n\n1. Enunciado...\nA) Opción A\nB) Opción B\nC) Opción C\nD) Opción D\nE) Opción E\nRespuesta: A\nExplicación: ...`}
+                    placeholder={`Pega aquí tus preguntas de ${targetSubject}...\n\n1. Enunciado...\nA. Opción A\nB. Opción B\nC. Opción C\nD. Opción D\nE. Opción E\n2. Enunciado...`}
                     className="w-full bg-white dark:bg-[#030d42] border-2 border-indigo-200 dark:border-indigo-800 rounded-2xl p-4 text-xs font-mono outline-none text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-indigo-500 shadow-sm leading-relaxed"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-black uppercase text-gray-500 dark:text-indigo-300 mb-1.5">
+                    Claves Rápidas (Opcional, ej: 1A 2C 3D — solución opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={bulkKeysText}
+                    onChange={(e) => setBulkKeysText(e.target.value)}
+                    placeholder="Ej: 1A 2A 3C 4D 5E"
+                    className="w-full bg-white dark:bg-[#030d42] border-2 border-indigo-200 dark:border-indigo-800 rounded-xl px-4 py-2.5 text-xs font-mono outline-none text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-indigo-500 shadow-sm"
                   />
                 </div>
 

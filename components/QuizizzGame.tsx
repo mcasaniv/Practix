@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Question, ReadingText, UserProfile } from '../types';
-import { formatQuestionText, parseHTMLTags } from '../utils';
+import { formatQuestionText, parseHTMLTags, isExamCourseContext, calculateExamScoreSummary } from '../utils';
 import { EditResolutionModal } from './EditResolutionModal';
 
 export interface QuizizzGameProps {
@@ -11,31 +11,33 @@ export interface QuizizzGameProps {
   onFinish: (score: number, total: number, wrongIds?: string[], correctIds?: string[]) => void;
   onBack: () => void;
   userProfile?: UserProfile;
+  isExamCourse?: boolean;
+  selectedArea?: 'Biomédicas' | 'Ingenierías' | 'Sociales';
   onUpdateQuestion?: (updatedQuestion: Question) => void;
   onToast?: (message: string) => void;
 }
 
 const MEMES_CORRECT = [
-  { text: "¡Estás imparable! 🚀", emoji: "🔥" },
-  { text: "¡Nivel leyenda activado! 🧠", emoji: "⚡" },
-  { text: "¡Respuesta brillante! 💎", emoji: "🎯" },
-  { text: "¡Procesador a la velocidad de la luz! ⚡", emoji: "🏆" },
-  { text: "¡Aplastante triunfo! 💥", emoji: "🌟" }
+  { text: "¡Estás imparable!" },
+  { text: "¡Nivel leyenda activado!" },
+  { text: "¡Respuesta brillante!" },
+  { text: "¡Procesador a la velocidad de la luz!" },
+  { text: "¡Aplastante triunfo!" }
 ];
 
 const MEMES_WRONG = [
-  { text: "¡Casi lo logras! Revisa la explicación 💪", emoji: "📘" },
-  { text: "¡Aprender del error te hace más fuerte! 🔥", emoji: "🌱" },
-  { text: "¡No pasa nada, mantén el enfoque! 🧘", emoji: "🎯" },
-  { text: "¡Próxima pregunta, próxima victoria! 🚀", emoji: "⚡" }
+  { text: "¡Casi lo logras! Revisa la explicación" },
+  { text: "¡Aprender del error te hace más fuerte!" },
+  { text: "¡No pasa nada, mantén el enfoque!" },
+  { text: "¡Próxima pregunta, próxima victoria!" }
 ];
 
 const OPTION_THEMES = [
-  { bg: "bg-red-500 hover:bg-red-600 active:bg-red-700", border: "border-red-600", text: "text-white", icon: "▲", name: "Red" },
-  { bg: "bg-blue-500 hover:bg-blue-600 active:bg-blue-700", border: "border-blue-600", text: "text-white", icon: "◆", name: "Blue" },
-  { bg: "bg-amber-500 hover:bg-amber-600 active:bg-amber-700", border: "border-amber-600", text: "text-white", icon: "●", name: "Yellow" },
-  { bg: "bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700", border: "border-emerald-600", text: "text-white", icon: "■", name: "Green" },
-  { bg: "bg-purple-500 hover:bg-purple-600 active:bg-purple-700", border: "border-purple-600", text: "text-white", icon: "★", name: "Purple" }
+  { bg: "bg-red-500 hover:bg-red-600 active:bg-red-700", border: "border-red-600", text: "text-white", icon: "A", name: "Red" },
+  { bg: "bg-blue-500 hover:bg-blue-600 active:bg-blue-700", border: "border-blue-600", text: "text-white", icon: "B", name: "Blue" },
+  { bg: "bg-amber-500 hover:bg-amber-600 active:bg-amber-700", border: "border-amber-600", text: "text-white", icon: "C", name: "Yellow" },
+  { bg: "bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700", border: "border-emerald-600", text: "text-white", icon: "D", name: "Green" },
+  { bg: "bg-purple-500 hover:bg-purple-600 active:bg-purple-700", border: "border-purple-600", text: "text-white", icon: "E", name: "Purple" }
 ];
 
 export const QuizizzGame: React.FC<QuizizzGameProps> = ({
@@ -46,6 +48,8 @@ export const QuizizzGame: React.FC<QuizizzGameProps> = ({
   onFinish,
   onBack,
   userProfile,
+  isExamCourse,
+  selectedArea = 'Biomédicas',
   onUpdateQuestion,
   onToast
 }) => {
@@ -415,16 +419,26 @@ export const QuizizzGame: React.FC<QuizizzGameProps> = ({
     return Math.round((correctCount / safeQuestions.length) * 100);
   }, [correctCount, safeQuestions]);
 
+  const isOfficialExam = useMemo(
+    () => (typeof isExamCourse === 'boolean' ? isExamCourse : isExamCourseContext({ questions: safeQuestions })),
+    [isExamCourse, safeQuestions]
+  );
+
+  const examScoreSummary = useMemo(
+    () => (isOfficialExam ? calculateExamScoreSummary(safeQuestions, answers, selectedArea) : null),
+    [isOfficialExam, safeQuestions, answers, selectedArea]
+  );
+
   return (
     <div className="dark practix-dark max-w-4xl mx-auto min-h-[85vh] flex flex-col justify-between" ref={containerRef}>
       {/* Top Header */}
       <div className="flex items-center justify-between mb-4 bg-slate-900 text-white p-4 md:px-6 rounded-2xl shadow-xl border border-slate-800">
         <button
           onClick={onBack}
-          className="flex items-center gap-2 text-xs font-black text-slate-300 hover:text-white uppercase tracking-wider bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-xl transition-all"
+          className="flex items-center gap-2 text-sm font-black text-slate-200 hover:text-white uppercase tracking-wider bg-slate-800 hover:bg-slate-700 px-3.5 py-2.5 rounded-xl transition-all min-h-[48px]"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
+          <svg xmlns="http://www.w3.org/2000/svg" className="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M15 19l-7-7 7-7" />
           </svg>
           <span>Salir</span>
         </button>
@@ -1001,6 +1015,54 @@ export const QuizizzGame: React.FC<QuizizzGameProps> = ({
             </div>
           </div>
 
+          {isOfficialExam && examScoreSummary && (
+            <div className="bg-gradient-to-br from-indigo-900/70 to-slate-900 border border-indigo-500/40 rounded-3xl p-6 shadow-xl space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-indigo-300 block mb-1">
+                    Curso Exámenes • Área {examScoreSummary.areaLabel}
+                  </span>
+                  <h3 className="text-xl font-black text-white">Puntaje Estimado de Examen</h3>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Basado en los pesos oficiales de cada pregunta respondida.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="bg-slate-950/70 border border-amber-400/30 rounded-2xl px-4 py-3 text-center">
+                    <span className="text-[10px] uppercase font-black text-amber-300 block tracking-wider">Estimado / 100</span>
+                    <span className="text-2xl sm:text-3xl font-black text-amber-300">
+                      {examScoreSummary.estimatedScore100.toFixed(2)} pts
+                    </span>
+                  </div>
+                  <div className="bg-slate-950/70 border border-emerald-400/30 rounded-2xl px-4 py-3 text-center">
+                    <span className="text-[10px] uppercase font-black text-emerald-300 block tracking-wider">Ponderado</span>
+                    <span className="text-xl sm:text-2xl font-black text-emerald-300">
+                      {examScoreSummary.earnedPoints.toFixed(2)}
+                      <span className="text-xs text-slate-400 font-bold"> / {examScoreSummary.maxPoints.toFixed(2)}</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {examScoreSummary.subjectBreakdown.length > 0 && !(examScoreSummary.subjectBreakdown.length === 1 && examScoreSummary.subjectBreakdown[0].subject === 'Simulacros Oficiales') && (
+                <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-700/70">
+                  {examScoreSummary.subjectBreakdown.map((item) => (
+                    <div
+                      key={item.subject}
+                      className="bg-slate-950/60 border border-slate-700 rounded-xl px-3 py-1.5 text-xs flex items-center gap-2"
+                    >
+                      <span className="font-black text-white">{item.subject}</span>
+                      <span className="text-emerald-400 font-bold">{item.correct}/{item.total}</span>
+                      <span className="text-indigo-300 font-mono text-[11px]">
+                        {item.earnedPoints.toFixed(2)}/{item.maxPoints.toFixed(2)} pts
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Actions */}
           <div className="flex flex-wrap items-center justify-center gap-4 pt-4">
             <button
@@ -1039,10 +1101,10 @@ export const QuizizzGame: React.FC<QuizizzGameProps> = ({
 
             <button
               onClick={onBack}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-base px-8 py-4 rounded-2xl border border-slate-700 transition-all flex items-center gap-2"
+              className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-base px-8 py-4 rounded-2xl border border-slate-700 transition-all flex items-center gap-2.5"
             >
-              <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-6 h-6 text-slate-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M15 19l-7-7 7-7" />
               </svg>
               <span>Volver a los Temas</span>
             </button>

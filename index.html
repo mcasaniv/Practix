@@ -198,6 +198,133 @@
         transform: rotateY(180deg);
       }
 
+      /* Flashcard Rating Flip Glow & Shimmer Animations */
+      @keyframes flashcardShimmerSweep {
+        0% {
+          transform: translateX(-140%) skewX(-20deg);
+          opacity: 0;
+        }
+        20% {
+          opacity: 0.95;
+        }
+        80% {
+          opacity: 0.85;
+        }
+        100% {
+          transform: translateX(220%) skewX(-20deg);
+          opacity: 0;
+        }
+      }
+
+      @keyframes flashcardGlowEasy {
+        0% {
+          box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75), 0 0 24px rgba(16, 185, 129, 0.45);
+        }
+        45% {
+          box-shadow: 0 0 0 8px rgba(16, 185, 129, 0), 0 0 42px rgba(16, 185, 129, 0.65), 0 12px 32px rgba(5, 150, 105, 0.35);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgba(16, 185, 129, 0), 0 0 20px rgba(16, 185, 129, 0.28), 0 10px 24px rgba(16, 185, 129, 0.18);
+        }
+      }
+
+      @keyframes flashcardGlowMedium {
+        0% {
+          box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.8), 0 0 24px rgba(245, 158, 11, 0.48);
+        }
+        45% {
+          box-shadow: 0 0 0 8px rgba(245, 158, 11, 0), 0 0 42px rgba(245, 158, 11, 0.68), 0 12px 32px rgba(217, 119, 6, 0.38);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgba(245, 158, 11, 0), 0 0 20px rgba(245, 158, 11, 0.3), 0 10px 24px rgba(245, 158, 11, 0.18);
+        }
+      }
+
+      @keyframes flashcardGlowHard {
+        0% {
+          box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.8), 0 0 24px rgba(244, 63, 94, 0.48);
+        }
+        45% {
+          box-shadow: 0 0 0 8px rgba(244, 63, 94, 0), 0 0 42px rgba(244, 63, 94, 0.68), 0 12px 32px rgba(225, 29, 72, 0.38);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgba(244, 63, 94, 0), 0 0 20px rgba(244, 63, 94, 0.3), 0 10px 24px rgba(244, 63, 94, 0.18);
+        }
+      }
+
+      @keyframes flashcardGlowNeutral {
+        0% {
+          box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.65), 0 0 18px rgba(99, 102, 241, 0.32);
+        }
+        45% {
+          box-shadow: 0 0 0 7px rgba(99, 102, 241, 0), 0 0 32px rgba(99, 102, 241, 0.45);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgba(99, 102, 241, 0), 0 10px 24px rgba(99, 102, 241, 0.16);
+        }
+      }
+
+      .flashcard-glow-easy {
+        animation: flashcardGlowEasy 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+      .flashcard-glow-medium {
+        animation: flashcardGlowMedium 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+      .flashcard-glow-hard {
+        animation: flashcardGlowHard 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+      .flashcard-glow-neutral {
+        animation: flashcardGlowNeutral 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+
+      .flashcard-shimmer-overlay {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+        border-radius: inherit;
+        z-index: 20;
+      }
+      .flashcard-shimmer-overlay::after {
+        content: '';
+        position: absolute;
+        top: -20%;
+        left: 0;
+        width: 55%;
+        height: 140%;
+        animation: flashcardShimmerSweep 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+      .flashcard-shimmer-easy::after {
+        background: linear-gradient(90deg, transparent, rgba(52, 211, 153, 0.42), rgba(255, 255, 255, 0.55), rgba(52, 211, 153, 0.35), transparent);
+      }
+      .flashcard-shimmer-medium::after {
+        background: linear-gradient(90deg, transparent, rgba(251, 191, 36, 0.45), rgba(255, 255, 255, 0.55), rgba(251, 191, 36, 0.35), transparent);
+      }
+      .flashcard-shimmer-hard::after {
+        background: linear-gradient(90deg, transparent, rgba(251, 113, 133, 0.45), rgba(255, 255, 255, 0.5), rgba(251, 113, 133, 0.35), transparent);
+      }
+      .flashcard-shimmer-neutral::after {
+        background: linear-gradient(90deg, transparent, rgba(129, 140, 248, 0.38), rgba(255, 255, 255, 0.48), rgba(129, 140, 248, 0.28), transparent);
+      }
+
+      @keyframes flashcardRatePop {
+        0% {
+          opacity: 0;
+          transform: scale(0.96);
+        }
+        35% {
+          opacity: 1;
+          transform: scale(1.015);
+        }
+        100% {
+          opacity: 0;
+          transform: scale(1.03);
+        }
+      }
+      .flashcard-rate-burst {
+        animation: flashcardRatePop 0.48s ease-out forwards;
+      }
+
       /* PDF & Print Styles */
       @media print {
         html, html.dark, body, html.dark body {

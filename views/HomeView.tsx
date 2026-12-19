@@ -5,11 +5,9 @@ import { CourseStructure, CustomDeck } from '../types';
 interface HomeViewProps {
   onSelectCourse: (course: string) => void;
   onStartMegaQuiz: (mode?: 'GENERAL' | 'CUSTOM') => void;
-  onNavigateToTheory?: () => void;
   onNavigateToCustomDecks?: () => void;
   onViewSavedExams?: () => void;
   savedExamsCount?: number;
-  theoryNotesCount?: number;
   customDecks?: CustomDeck[];
   academicStructure?: CourseStructure[];
 }
@@ -17,11 +15,9 @@ interface HomeViewProps {
 const HomeView: React.FC<HomeViewProps> = ({ 
   onSelectCourse, 
   onStartMegaQuiz,
-  onNavigateToTheory,
   onNavigateToCustomDecks,
   onViewSavedExams,
   savedExamsCount = 0,
-  theoryNotesCount = 0,
   customDecks = [],
   academicStructure = ACADEMIC_STRUCTURE
 }) => {

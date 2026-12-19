@@ -614,6 +614,139 @@ export function getOfficialSubjectWeight(
   return 1.25;
 }
 
+export interface ExamSubjectScoreBreakdown {
+  subject: string;
+  correct: number;
+  total: number;
+  earnedPoints: number;
+  maxPoints: number;
+}
+
+export interface ExamScoreSummary {
+  earnedPoints: number;
+  maxPoints: number;
+  estimatedScore100: number;
+  isFullScale100: boolean;
+  correctCount: number;
+  totalQuestions: number;
+  accuracyPercent: number;
+  areaLabel: string;
+  subjectBreakdown: ExamSubjectScoreBreakdown[];
+}
+
+export function isExamCourseContext(params: {
+  courseName?: string;
+  subjectName?: string;
+  questions?: Question[];
+}): boolean {
+  const { courseName, subjectName, questions = [] } = params;
+  if (
+    courseName === 'Exámenes' ||
+    subjectName === 'Simulacros Oficiales' ||
+    subjectName === 'Exámenes Simulacros'
+  ) {
+    return true;
+  }
+  return questions.some(
+    (q) =>
+      Boolean(q) &&
+      (q.course === 'Exámenes' ||
+        q.subject === 'Simulacros Oficiales' ||
+        q.subject === 'Exámenes Simulacros' ||
+        (typeof q.weight === 'number' && q.weight > 0))
+  );
+}
+
+export function getExamQuestionWeight(
+  q: Question,
+  fallbackArea: string = 'Biomédicas'
+): number {
+  if (typeof q.weight === 'number' && q.weight > 0 && !Number.isNaN(q.weight)) {
+    return q.weight;
+  }
+  let resolvedArea: 'Biomédicas' | 'Ingenierías' | 'Sociales' =
+    fallbackArea === 'Ingenierías' || fallbackArea === 'Sociales' ? fallbackArea : 'Biomédicas';
+  if (q.area === 'Biomédicas' || q.area === 'Ingenierías' || q.area === 'Sociales') {
+    resolvedArea = q.area;
+  } else if (Array.isArray(q.areas) && q.areas.length === 1) {
+    const first = q.areas[0];
+    if (first === 'Biomédicas' || first === 'Ingenierías' || first === 'Sociales') {
+      resolvedArea = first;
+    }
+  }
+  const subj = q.targetSubject || q.subject;
+  return getOfficialSubjectWeight(subj, resolvedArea);
+}
+
+export function calculateExamScoreSummary(
+  questions: Question[],
+  answers: Record<string, number>,
+  fallbackArea: string = 'Biomédicas'
+): ExamScoreSummary {
+  const safeFallbackArea: 'Biomédicas' | 'Ingenierías' | 'Sociales' =
+    fallbackArea === 'Ingenierías' || fallbackArea === 'Sociales' ? fallbackArea : 'Biomédicas';
+  const validQuestions = (questions || []).filter((q): q is Question => Boolean(q));
+  let earnedPoints = 0;
+  let maxPoints = 0;
+  let correctCount = 0;
+  const breakdownMap = new Map<string, ExamSubjectScoreBreakdown>();
+  const specificAreas = new Set<'Biomédicas' | 'Ingenierías' | 'Sociales'>();
+
+  validQuestions.forEach((q) => {
+    const w = getExamQuestionWeight(q, safeFallbackArea);
+    const isCorrect = Boolean(q.id && answers[q.id] === q.correctIndex);
+
+    maxPoints += w;
+    if (isCorrect) {
+      earnedPoints += w;
+      correctCount += 1;
+    }
+
+    if (q.area === 'Biomédicas' || q.area === 'Ingenierías' || q.area === 'Sociales') {
+      specificAreas.add(q.area);
+    }
+
+    const subjLabel = normalizeSubjectName(q.targetSubject || q.subject || 'General');
+    const existing = breakdownMap.get(subjLabel) || {
+      subject: subjLabel,
+      correct: 0,
+      total: 0,
+      earnedPoints: 0,
+      maxPoints: 0
+    };
+    existing.total += 1;
+    existing.maxPoints += w;
+    if (isCorrect) {
+      existing.correct += 1;
+      existing.earnedPoints += w;
+    }
+    breakdownMap.set(subjLabel, existing);
+  });
+
+  const totalQuestions = validQuestions.length;
+  const estimatedScore100 = maxPoints > 0 ? (earnedPoints / maxPoints) * 100 : 0;
+  const accuracyPercent = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+  const isFullScale100 = maxPoints >= 99.5 && maxPoints <= 100.5;
+  const areaLabel =
+    specificAreas.size === 1
+      ? Array.from(specificAreas)[0]
+      : specificAreas.size > 1
+      ? 'Multicarrera'
+      : safeFallbackArea;
+
+  return {
+    earnedPoints,
+    maxPoints,
+    estimatedScore100,
+    isFullScale100,
+    correctCount,
+    totalQuestions,
+    accuracyPercent,
+    areaLabel,
+    subjectBreakdown: Array.from(breakdownMap.values())
+  };
+}
+
 export const ALL_ACADEMIC_SUBJECTS: string[] = [
   'Aritmética',
   'Álgebra',

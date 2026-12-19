@@ -148,6 +148,13 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
           finalSelection.push({ question: q, weight, category: catName, readingText });
         }
       });
+      const retakeRawSum = finalSelection.reduce((acc, curr) => acc + curr.weight, 0);
+      if (retakeRawSum > 0) {
+        const scale = 100 / retakeRawSum;
+        finalSelection.forEach(item => {
+          item.weight = item.weight * scale;
+        });
+      }
       return finalSelection;
     }
 
@@ -419,6 +426,15 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
       });
     }
 
+    // Normalizar pesos para que el puntaje total en todos los exámenes simulacro sea exactamente 100
+    const rawTotalWeight = finalSelection.reduce((acc, curr) => acc + curr.weight, 0);
+    if (rawTotalWeight > 0) {
+      const scaleFactor = 100 / rawTotalWeight;
+      finalSelection.forEach(item => {
+        item.weight = item.weight * scaleFactor;
+      });
+    }
+
     // Ordenar preguntas según la estructura oficial de materias y agrupar textos de lectura
     const categoryOrderMap = new Map(Object.keys(activeAreaConfig).map((cat, idx) => [cat, idx]));
 
@@ -483,7 +499,9 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
   };
 
   const maxPossibleScore = useMemo(() => {
-    return selectedQuestions.reduce((acc, curr) => acc + curr.weight, 0);
+    if (selectedQuestions.length === 0) return 0;
+    const sum = selectedQuestions.reduce((acc, curr) => acc + curr.weight, 0);
+    return Math.abs(sum - 100) < 0.001 ? 100 : sum;
   }, [selectedQuestions]);
 
   const [timeLeft, setTimeLeft] = useState(9000);
@@ -594,10 +612,10 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
       <div className="max-w-4xl mx-auto py-4 sm:py-10 px-2 sm:px-4">
         <button
           onClick={onBack}
-          className="flex items-center gap-1.5 text-xs font-bold text-gray-500 dark:text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 uppercase tracking-wider mb-4 transition-colors min-h-[44px] px-2"
+          className="flex items-center gap-2 text-sm font-black text-gray-600 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400 uppercase tracking-wider mb-4 transition-colors min-h-[48px] px-3 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-slate-800"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M15 19l-7-7 7-7" />
           </svg>
           Volver al Inicio
         </button>
@@ -712,13 +730,29 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 dark:divide-slate-800">
-                {Object.entries(configToUse).map(([category, config]) => (
-                  <tr key={category} className="hover:bg-gray-50/50 dark:hover:bg-slate-800/50 transition-colors">
-                    <td className="p-4 font-bold text-gray-700 dark:text-gray-200">{category}</td>
-                    <td className="p-4 font-mono font-black text-indigo-600 dark:text-indigo-400 text-center">{config.count}</td>
-                    <td className="p-4 font-mono text-gray-400 text-right">{config.weight.toFixed(4)}</td>
-                  </tr>
-                ))}
+                {Object.entries(configToUse).map(([category, config]) => {
+                  const categoryItems = selectedQuestions.filter(item => item.category === category);
+                  const displayCount = selectedQuestions.length > 0 ? categoryItems.length : config.count;
+                  const displayUnitWeight =
+                    selectedQuestions.length > 0
+                      ? categoryItems.length > 0
+                        ? categoryItems.reduce((sum, item) => sum + item.weight, 0) / categoryItems.length
+                        : 0
+                      : config.weight;
+                  const hasCountDiff = selectedQuestions.length > 0 && categoryItems.length !== config.count;
+                  return (
+                    <tr key={category} className="hover:bg-gray-50/50 dark:hover:bg-slate-800/50 transition-colors">
+                      <td className="p-4 font-bold text-gray-700 dark:text-gray-200">{category}</td>
+                      <td className="p-4 font-mono font-black text-indigo-600 dark:text-indigo-400 text-center">
+                        {displayCount}
+                        {hasCountDiff && (
+                          <span className="text-[10px] font-bold text-gray-400 dark:text-gray-500 ml-1">/{config.count}</span>
+                        )}
+                      </td>
+                      <td className="p-4 font-mono text-gray-400 text-right">{displayUnitWeight.toFixed(4)}</td>
+                    </tr>
+                  );
+                })}
                 <tr className="bg-indigo-50 dark:bg-indigo-900/20">
                   <td className="p-4 font-black text-indigo-700 dark:text-indigo-300">TOTAL ESTIMADO</td>
                   <td className="p-4 font-mono font-black text-indigo-700 dark:text-indigo-300 text-center">{selectedQuestions.length}</td>
@@ -726,6 +760,11 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
                 </tr>
               </tbody>
             </table>
+            {selectedQuestions.length > 0 && Object.entries(configToUse).some(([cat, cfg]) => selectedQuestions.filter(i => i.category === cat).length !== cfg.count) && (
+              <div className="px-4 py-2.5 bg-indigo-50/50 dark:bg-indigo-950/30 border-t border-indigo-100 dark:border-indigo-900/40 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 text-center">
+                Pesos ajustados proporcionalmente para mantener un puntaje total exacto de 100.0000 pts.
+              </div>
+            )}
           </div>
 
           {selectedQuestions.length === 0 ? (
@@ -798,10 +837,10 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
     <div className="max-w-5xl mx-auto" ref={containerRef}>
       <button
         onClick={onBack}
-        className="flex items-center gap-1.5 text-xs font-bold text-gray-500 dark:text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 uppercase tracking-wider mb-4 transition-colors"
+        className="flex items-center gap-2 text-sm font-black text-gray-600 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400 uppercase tracking-wider mb-4 transition-colors min-h-[48px] px-3 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-slate-800"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M15 19l-7-7 7-7" />
         </svg>
         Salir del Simulacro
       </button>
@@ -850,7 +889,9 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
             {retakeExam && !isReviewMode && (
               <div className="text-center px-4 py-2.5 bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-2xl">
                 <span className="text-[10px] uppercase font-black text-gray-400 block tracking-widest">Puntaje Anterior</span>
-                <span className="text-xl font-black text-gray-500 dark:text-gray-400">{(retakeExam.score ?? 0).toFixed(2)}</span>
+                <span className="text-xl font-black text-gray-500 dark:text-gray-400">
+                  {(retakeExam.maxScore && retakeExam.maxScore > 0 ? ((retakeExam.score ?? 0) / retakeExam.maxScore) * 100 : (retakeExam.score ?? 0)).toFixed(2)}
+                </span>
               </div>
             )}
             <div className="text-center px-6 py-2.5 bg-indigo-50 dark:bg-indigo-900/30 border-2 border-indigo-200 dark:border-indigo-800 rounded-2xl">
@@ -858,7 +899,12 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
                 {isReviewMode ? 'Puntaje Obtenido' : retakeExam ? 'Nuevo Puntaje' : 'Puntaje Total'}
               </span>
               <span className="text-2xl md:text-3xl font-black text-indigo-700 dark:text-indigo-200">
-                {((isReviewMode && retakeExam ? retakeExam.score : detailedResults.totalScore) ?? 0).toFixed(2)} / {((isReviewMode && retakeExam ? retakeExam.maxScore : maxPossibleScore) ?? 0).toFixed(2)}
+                {(isReviewMode && retakeExam
+                  ? (retakeExam.userAnswers
+                    ? detailedResults.totalScore
+                    : (retakeExam.maxScore && retakeExam.maxScore > 0 ? ((retakeExam.score ?? 0) / retakeExam.maxScore) * 100 : (retakeExam.score ?? 0)))
+                  : (detailedResults.totalScore ?? 0)
+                ).toFixed(2)} / {(maxPossibleScore || 100).toFixed(2)}
               </span>
             </div>
           </div>

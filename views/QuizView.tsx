@@ -1,13 +1,15 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Question, ReadingText, UserProfile, TopicResult } from '../types';
-import { formatQuestionText, parseHTMLTags, getTopicResultForSubject, normalizeSubjectName } from '../utils';
+import { formatQuestionText, parseHTMLTags, getTopicResultForSubject, normalizeSubjectName, isExamCourseContext, calculateExamScoreSummary } from '../utils';
 import { QuizizzGame } from '../components/QuizizzGame';
 import { EditResolutionModal } from '../components/EditResolutionModal';
 
 interface QuizViewProps {
   topicName: string;
   subjectName: string;
+  courseName?: string;
+  selectedArea?: 'Biomédicas' | 'Ingenierías' | 'Sociales';
   questions: Question[];
   readingTexts: ReadingText[];
   results?: Record<string, TopicResult>;
@@ -30,6 +32,8 @@ interface QuizViewProps {
 const QuizView: React.FC<QuizViewProps> = ({ 
   topicName, 
   subjectName, 
+  courseName,
+  selectedArea = 'Biomédicas',
   questions, 
   readingTexts, 
   results = {},
@@ -78,6 +82,16 @@ const QuizView: React.FC<QuizViewProps> = ({
     return groups;
   }, [currentQuestions, readingTexts]);
 
+  const isExamCourse = useMemo(
+    () => isExamCourseContext({ courseName, subjectName, questions: currentQuestions }),
+    [courseName, subjectName, currentQuestions]
+  );
+
+  const examScoreSummary = useMemo(
+    () => (isExamCourse ? calculateExamScoreSummary(currentQuestions, answers, selectedArea) : null),
+    [isExamCourse, currentQuestions, answers, selectedArea]
+  );
+
   if (practiceMode === 'QUIZZIZ') {
     return (
       <QuizizzGame
@@ -90,6 +104,8 @@ const QuizView: React.FC<QuizViewProps> = ({
         questions={currentQuestions}
         readingTexts={readingTexts}
         userProfile={userProfile}
+        isExamCourse={isExamCourse}
+        selectedArea={selectedArea}
         onUpdateQuestion={handleSaveEditedQuestion}
         onToast={onToast}
         onFinish={(score, total, wrongIds, correctIds) => {
@@ -129,6 +145,7 @@ const QuizView: React.FC<QuizViewProps> = ({
     });
 
     onFinish(normalizeSubjectName(subjectName), topicName, score, currentQuestions.length, 'CLASSIC', wrongIds, correctIds);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const scoreValue = calculateScore();
@@ -142,10 +159,10 @@ const QuizView: React.FC<QuizViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <button
           onClick={onBack}
-          className="flex items-center gap-1.5 text-xs font-bold text-gray-500 dark:text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 uppercase tracking-wider transition-colors min-h-[44px] px-2 py-1 rounded-xl"
+          className="flex items-center gap-2 text-sm font-black text-gray-600 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400 uppercase tracking-wider transition-colors min-h-[48px] px-3 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-slate-800"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M15 19l-7-7 7-7" />
           </svg>
           Salir del Simulacro
         </button>
@@ -213,6 +230,21 @@ const QuizView: React.FC<QuizViewProps> = ({
           >
             Calificar Simulacro
           </button>
+        ) : isExamCourse && examScoreSummary ? (
+          <div className="w-full md:w-auto text-center px-6 py-3 bg-gradient-to-br from-indigo-600 to-indigo-800 dark:from-indigo-700 dark:to-indigo-950 border border-indigo-400/50 dark:border-indigo-700 rounded-2xl shadow-lg text-white">
+            <span className="text-[10px] uppercase font-black text-indigo-200 block tracking-widest mb-0.5">
+              Puntaje Estimado • Intento #{previousTimes + 1}
+            </span>
+            <div className="flex items-baseline justify-center gap-1.5">
+              <span className="text-2xl sm:text-3xl font-black text-white">
+                {examScoreSummary.estimatedScore100.toFixed(2)}
+              </span>
+              <span className="text-xs font-bold text-indigo-200">/ 100 pts</span>
+            </div>
+            <span className="text-[11px] font-bold text-emerald-300 block mt-0.5">
+              {examScoreSummary.earnedPoints.toFixed(2)} / {examScoreSummary.maxPoints.toFixed(2)} pts • {scoreValue}/{questions.length} aciertos
+            </span>
+          </div>
         ) : (
           <div className="w-full md:w-auto text-center px-6 py-2.5 bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-200 dark:border-indigo-800 rounded-xl">
             <span className="text-xs uppercase font-black text-indigo-400 dark:text-indigo-300 block tracking-widest">
@@ -222,6 +254,88 @@ const QuizView: React.FC<QuizViewProps> = ({
           </div>
         )}
       </div>
+
+      {isFinished && isExamCourse && examScoreSummary && (
+        <div className="bg-gradient-to-br from-indigo-600 via-indigo-700 to-slate-900 dark:from-indigo-900 dark:via-slate-900 dark:to-slate-950 rounded-2xl sm:rounded-3xl p-5 sm:p-7 mb-6 sm:mb-8 text-white shadow-xl border border-indigo-400/30 dark:border-indigo-800/70 space-y-5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="bg-white/15 text-white text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full">
+                  Curso Exámenes • Área {examScoreSummary.areaLabel}
+                </span>
+                <span className="bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full">
+                  {examScoreSummary.accuracyPercent}% Precisión
+                </span>
+              </div>
+              <h3 className="text-lg sm:text-xl font-black tracking-tight">
+                Resultado Ponderado y Puntaje Estimado
+              </h3>
+              <p className="text-xs text-indigo-100/80">
+                {examScoreSummary.isFullScale100
+                  ? 'Calculado directamente con los pesos oficiales sobre 100 puntos.'
+                  : 'Puntaje ponderado obtenido en estas preguntas y su proyección equivalente sobre 100 puntos.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-3 shrink-0">
+              <div className="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl px-3 sm:px-4 py-2.5 text-center">
+                <span className="text-[10px] uppercase font-black text-indigo-200 block tracking-wider">Puntaje Estimado</span>
+                <span className="text-xl sm:text-2xl font-black text-amber-300">
+                  {examScoreSummary.estimatedScore100.toFixed(2)}
+                </span>
+                <span className="text-[10px] text-indigo-200 font-bold block">/ 100 pts</span>
+              </div>
+              <div className="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl px-3 sm:px-4 py-2.5 text-center">
+                <span className="text-[10px] uppercase font-black text-indigo-200 block tracking-wider">Puntaje Real</span>
+                <span className="text-xl sm:text-2xl font-black text-emerald-300">
+                  {examScoreSummary.earnedPoints.toFixed(2)}
+                </span>
+                <span className="text-[10px] text-indigo-200 font-bold block">
+                  / {examScoreSummary.maxPoints.toFixed(2)} pts
+                </span>
+              </div>
+              <div className="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl px-3 sm:px-4 py-2.5 text-center">
+                <span className="text-[10px] uppercase font-black text-indigo-200 block tracking-wider">Aciertos</span>
+                <span className="text-xl sm:text-2xl font-black text-white">
+                  {examScoreSummary.correctCount}
+                </span>
+                <span className="text-[10px] text-indigo-200 font-bold block">
+                  / {examScoreSummary.totalQuestions} preg.
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="w-full bg-black/25 rounded-full h-2.5 overflow-hidden">
+            <div
+              className="bg-gradient-to-r from-emerald-400 to-amber-300 h-full rounded-full transition-all duration-700"
+              style={{ width: `${Math.min(100, Math.max(0, examScoreSummary.estimatedScore100))}%` }}
+            />
+          </div>
+
+          {examScoreSummary.subjectBreakdown.length > 0 && !(examScoreSummary.subjectBreakdown.length === 1 && examScoreSummary.subjectBreakdown[0].subject === 'Simulacros Oficiales') && (
+            <div className="pt-1 border-t border-white/15">
+              <span className="text-[10px] font-black uppercase tracking-widest text-indigo-200 block mb-2">
+                Desglose por Materia
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {examScoreSummary.subjectBreakdown.map((item) => (
+                  <div
+                    key={item.subject}
+                    className="bg-black/25 border border-white/15 rounded-xl px-3 py-1.5 text-xs flex items-center gap-2"
+                  >
+                    <span className="font-black text-white">{item.subject}</span>
+                    <span className="text-emerald-300 font-bold">{item.correct}/{item.total}</span>
+                    <span className="text-indigo-200 font-mono text-[11px]">
+                      {item.earnedPoints.toFixed(2)}/{item.maxPoints.toFixed(2)} pts
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="space-y-8 sm:space-y-12 pb-24">
         {groupedQuestions.map((group, groupIdx) => (

@@ -62,12 +62,12 @@ const Navbar: React.FC<NavbarProps> = ({
     switch (currentView) {
       case 'HOME':
         return 'Inicio / Cursos';
-      case 'THEORY':
-        return 'Carpeta de Teoría';
       case 'CUSTOM_DECKS':
-        return 'Carpeta de Teoría';
+        return 'Mazos Personalizados';
       case 'STATS':
         return 'Estadísticas y Progreso';
+      case 'PROGRESS':
+        return 'Progreso Semanal';
       case 'SUBJECTS':
         return navState.selectedCourse ? `${navState.selectedCourse}` : 'Materias';
       case 'TOPICS':
@@ -90,10 +90,10 @@ const Navbar: React.FC<NavbarProps> = ({
   };
 
   const isCursosActive = ['HOME', 'SUBJECTS', 'TOPICS'].includes(currentView);
-  const isTheoryActive = currentView === 'THEORY' || currentView === 'CUSTOM_DECKS';
   const isFlashcardsActive = ['FLASHCARDS_HOME', 'FLASHCARDS_SUBJECTS', 'FLASHCARDS_PLAY'].includes(currentView);
   const isExamActive = currentView === 'EXAM_SETUP';
   const isStatsActive = currentView === 'STATS';
+  const isProgressActive = currentView === 'PROGRESS';
   const isAdminActive = currentView === 'ADMIN';
   const isProfileActive = currentView === 'PROFILE';
 
@@ -111,12 +111,12 @@ const Navbar: React.FC<NavbarProps> = ({
               {currentView !== 'HOME' && (
                 <button 
                   onClick={onBack}
-                  className="p-2 hover:bg-indigo-600 dark:hover:bg-indigo-800 rounded-full transition-colors flex items-center justify-center min-w-[38px] min-h-[38px]"
+                  className="p-2.5 hover:bg-indigo-600 dark:hover:bg-indigo-800 rounded-full transition-colors flex items-center justify-center min-w-[46px] min-h-[46px]"
                   title="Volver"
                   aria-label="Volver atrás"
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                  <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
                   </svg>
                 </button>
               )}
@@ -155,13 +155,6 @@ const Navbar: React.FC<NavbarProps> = ({
                   Práctica
                 </button>
                 <button 
-                  id="nav-btn-theory"
-                  onClick={() => onNavigate('THEORY')}
-                  className={`px-2 xl:px-3 py-1.5 rounded-lg font-bold transition-all ${isTheoryActive ? 'bg-indigo-600 dark:bg-indigo-800 text-white shadow-sm' : 'text-indigo-200 hover:text-white'}`}
-                >
-                  Teoría
-                </button>
-                <button 
                   id="nav-btn-memory"
                   onClick={() => onNavigate('FLASHCARDS_HOME')}
                   className={`px-2 xl:px-3 py-1.5 rounded-lg font-bold transition-all ${isFlashcardsActive ? 'bg-indigo-600 dark:bg-indigo-800 text-white shadow-sm' : 'text-indigo-200 hover:text-white'}`}
@@ -176,16 +169,23 @@ const Navbar: React.FC<NavbarProps> = ({
                   Simulacros
                 </button>
                 <button 
+                  id="nav-btn-progress"
+                  onClick={() => onNavigate('PROGRESS')}
+                  className={`px-2 xl:px-2.5 py-1.5 rounded-lg font-bold transition-all ${isProgressActive ? 'bg-indigo-600 dark:bg-indigo-800 text-white shadow-sm' : 'text-indigo-200 hover:text-white'}`}
+                >
+                  Progreso
+                </button>
+                <button 
                   id="nav-btn-stats"
                   onClick={() => onNavigate('STATS')}
-                  className={`px-2 xl:px-3 py-1.5 rounded-lg font-bold transition-all ${isStatsActive ? 'bg-indigo-600 dark:bg-indigo-800 text-white shadow-sm' : 'text-indigo-200 hover:text-white'}`}
+                  className={`px-2 xl:px-2.5 py-1.5 rounded-lg font-bold transition-all ${isStatsActive ? 'bg-indigo-600 dark:bg-indigo-800 text-white shadow-sm' : 'text-indigo-200 hover:text-white'}`}
                 >
                   Estadísticas
                 </button>
                 <button 
                   id="nav-btn-profile"
                   onClick={() => onNavigate('PROFILE')}
-                  className={`px-2 xl:px-3 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1.5 ${isProfileActive ? 'bg-indigo-600 dark:bg-indigo-800 text-white shadow-sm' : 'text-indigo-200 hover:text-white'}`}
+                  className={`px-2 xl:px-2.5 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1.5 ${isProfileActive ? 'bg-indigo-600 dark:bg-indigo-800 text-white shadow-sm' : 'text-indigo-200 hover:text-white'}`}
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
@@ -313,11 +313,11 @@ const Navbar: React.FC<NavbarProps> = ({
               {currentView !== 'HOME' ? (
                 <button
                   onClick={onBack}
-                  className="p-2 -ml-1 text-white hover:bg-white/10 active:bg-white/20 rounded-xl transition-colors flex items-center gap-1.5 min-h-[44px] min-w-[44px]"
+                  className="p-2 -ml-1 text-white hover:bg-white/10 active:bg-white/20 rounded-xl transition-colors flex items-center gap-2 min-h-[48px] min-w-[48px]"
                   aria-label="Volver atrás"
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
+                  <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M15 19l-7-7 7-7" />
                   </svg>
                   <span className="text-sm font-bold truncate max-w-[150px] sm:max-w-[280px] md:max-w-[440px]">
                     {getBreadcrumbTitle()}
@@ -420,19 +420,19 @@ const Navbar: React.FC<NavbarProps> = ({
               <span className="text-[10px] mt-0.5 leading-none font-bold">Cursos</span>
             </button>
 
-            {/* Tab 2: Teoría y Apuntes */}
+            {/* Tab 2: Memory */}
             <button
-              onClick={() => onNavigate('THEORY')}
+              onClick={() => onNavigate('FLASHCARDS_HOME')}
               className={`flex flex-col items-center justify-center py-1 rounded-xl transition-all min-h-[48px] ${
-                isTheoryActive 
-                  ? 'text-cyan-600 dark:text-cyan-400 font-black' 
+                isFlashcardsActive 
+                  ? 'text-indigo-600 dark:text-indigo-400 font-black' 
                   : 'text-gray-400 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 font-medium'
               }`}
             >
-              <svg xmlns="http://www.w3.org/2000/svg" className={`h-5 w-5 transition-transform ${isTheoryActive ? 'scale-110' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={isTheoryActive ? 2.5 : 2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+              <svg xmlns="http://www.w3.org/2000/svg" className={`h-5 w-5 transition-transform ${isFlashcardsActive ? 'scale-110' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={isFlashcardsActive ? 2.5 : 2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
               </svg>
-              <span className="text-[10px] mt-0.5 leading-none font-bold">Teoría</span>
+              <span className="text-[10px] mt-0.5 leading-none font-bold">Memory</span>
             </button>
 
             {/* Tab 3: Simulacro (Featured Center Action) */}
@@ -454,22 +454,22 @@ const Navbar: React.FC<NavbarProps> = ({
               </span>
             </button>
 
-            {/* Tab 4: Memory */}
+            {/* Tab 4: Progreso Semanal */}
             <button
-              onClick={() => onNavigate('FLASHCARDS_HOME')}
+              onClick={() => onNavigate('PROGRESS')}
               className={`flex flex-col items-center justify-center py-1 rounded-xl transition-all min-h-[48px] ${
-                isFlashcardsActive 
+                isProgressActive 
                   ? 'text-indigo-600 dark:text-indigo-400 font-black' 
                   : 'text-gray-400 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 font-medium'
               }`}
             >
-              <svg xmlns="http://www.w3.org/2000/svg" className={`h-5 w-5 transition-transform ${isFlashcardsActive ? 'scale-110' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={isFlashcardsActive ? 2.5 : 2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+              <svg xmlns="http://www.w3.org/2000/svg" className={`h-5 w-5 transition-transform ${isProgressActive ? 'scale-110' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={isProgressActive ? 2.5 : 2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
               </svg>
-              <span className="text-[10px] mt-0.5 leading-none font-bold">Memory</span>
+              <span className="text-[10px] mt-0.5 leading-none font-bold">Progreso</span>
             </button>
 
-            {/* Tab 5: Progreso / Stats */}
+            {/* Tab 5: Estadísticas */}
             <button
               onClick={() => onNavigate('STATS')}
               className={`flex flex-col items-center justify-center py-1 rounded-xl transition-all min-h-[48px] ${
@@ -481,7 +481,7 @@ const Navbar: React.FC<NavbarProps> = ({
               <svg xmlns="http://www.w3.org/2000/svg" className={`h-5 w-5 transition-transform ${isStatsActive ? 'scale-110' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={isStatsActive ? 2.5 : 2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
               </svg>
-              <span className="text-[10px] mt-0.5 leading-none font-bold">Progreso</span>
+              <span className="text-[10px] mt-0.5 leading-none font-bold">Stats</span>
             </button>
           </div>
         </div>

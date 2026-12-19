@@ -164,7 +164,7 @@ export interface TheoryNote {
 
 export type MemoryGameMode = 'FLASHCARDS' | 'MATCH' | 'QUIZ' | 'MULTI_SELECT';
 
-export type ViewType = 'HOME' | 'SUBJECTS' | 'TOPICS' | 'QUIZ' | 'ADMIN' | 'MEGA_QUIZ' | 'MIXED_QUIZ' | 'EXAM_SETUP' | 'FLASHCARDS_HOME' | 'FLASHCARDS_SUBJECTS' | 'FLASHCARDS_PLAY' | 'STATS' | 'CUSTOM_DECKS' | 'THEORY' | 'PROFILE';
+export type ViewType = 'HOME' | 'SUBJECTS' | 'TOPICS' | 'QUIZ' | 'ADMIN' | 'MEGA_QUIZ' | 'MIXED_QUIZ' | 'EXAM_SETUP' | 'FLASHCARDS_HOME' | 'FLASHCARDS_SUBJECTS' | 'FLASHCARDS_PLAY' | 'STATS' | 'PROGRESS' | 'CUSTOM_DECKS' | 'PROFILE';
 
 export type ExamMode = 'GENERAL' | 'CUSTOM';
 

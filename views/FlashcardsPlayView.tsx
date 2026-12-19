@@ -67,6 +67,18 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
   const [isFlipped, setIsFlipped] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
+  const [ratingGlow, setRatingGlow] = useState<'EASY' | 'MEDIUM' | 'HARD' | null>(null);
+  const [flipAnimKey, setFlipAnimKey] = useState(0);
+  const rateTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const clearRateTimeouts = () => {
+    rateTimeoutsRef.current.forEach(timeoutId => clearTimeout(timeoutId));
+    rateTimeoutsRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => clearRateTimeouts();
+  }, []);
   
   // Track categorization session ratings for current run
   const [ratings, setRatings] = useState<Record<string, 'EASY' | 'MEDIUM' | 'HARD'>>({});
@@ -388,8 +400,39 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
     activeCard && (activeCard.type === 'IMAGE_OCCLUSION' || (activeCard.imageUrl && activeCard.occlusionBoxes && activeCard.occlusionBoxes.length > 0))
   );
 
+  const handleFlipCard = () => {
+    if (isTransitioning) return;
+    setIsFlipped(prev => {
+      const next = !prev;
+      if (next) {
+        setFlipAnimKey(k => k + 1);
+      }
+      return next;
+    });
+  };
+
+  const handlePrevCard = () => {
+    if (isTransitioning || currentCardIndex <= 0) return;
+    clearRateTimeouts();
+    setIsFlipped(false);
+    setRatingGlow(null);
+    setIsTransitioning(false);
+    setCurrentCardIndex(prev => prev - 1);
+  };
+
+  const handleNextCard = () => {
+    if (isTransitioning || currentCardIndex + 1 >= currentCards.length) return;
+    clearRateTimeouts();
+    setIsFlipped(false);
+    setRatingGlow(null);
+    setIsTransitioning(false);
+    setCurrentCardIndex(prev => prev + 1);
+  };
+
   const handleRate = (difficulty: 'EASY' | 'MEDIUM' | 'HARD') => {
     if (!activeCard || isTransitioning) return;
+
+    clearRateTimeouts();
 
     // Save categorization back in parents/db
     onUpdateCardDifficulty(activeCard.id, difficulty);
@@ -400,21 +443,51 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
       [activeCard.id]: difficulty
     }));
 
-    // Start transitioning back (flipping to front face) before changing the card index
-    setIsFlipped(false);
+    const isStandardFlipCard = !isFormulaCard && !isImageCard;
+    const wasFrontVisible = isStandardFlipCard && !isFlipped;
+    const nextIndex = currentCardIndex + 1;
+    const hasNextCard = nextIndex < currentCards.length;
+
+    // Trigger bright glow burst according to rating (fácil / casi / difícil)
+    setRatingGlow(difficulty);
+    setFlipAnimKey(k => k + 1);
     setIsTransitioning(true);
-    
-    setTimeout(() => {
-      if (currentCardIndex + 1 < currentCards.length) {
-        setCurrentCardIndex(prev => prev + 1);
+
+    const advanceToNext = () => {
+      if (hasNextCard) {
+        setCurrentCardIndex(nextIndex);
       } else {
         setIsFinished(true);
       }
       setIsTransitioning(false);
-    }, 300); // 300ms transition delay ensures back face is turned away/hidden, making it extremely clean
+    };
+
+    if (isStandardFlipCard) {
+      if (wasFrontVisible) {
+        // Flip the card open so the user sees the answer briefly with the rating glow
+        setIsFlipped(true);
+      }
+      const holdDuration = wasFrontVisible ? 1500 : 650;
+      const flipBackTimer = setTimeout(() => {
+        setIsFlipped(false);
+        setRatingGlow(null);
+        // Swap card content mid-flip (~250ms of 500ms transition) so the next card's answer doesn't flash
+        const swapTimer = setTimeout(advanceToNext, 250);
+        rateTimeoutsRef.current.push(swapTimer);
+      }, holdDuration);
+      rateTimeoutsRef.current.push(flipBackTimer);
+    } else {
+      const quickTimer = setTimeout(() => {
+        setIsFlipped(false);
+        setRatingGlow(null);
+        advanceToNext();
+      }, 450);
+      rateTimeoutsRef.current.push(quickTimer);
+    }
   };
 
   const handleRestart = () => {
+    clearRateTimeouts();
     const shuffled = [...flashcards].sort(() => Math.random() - 0.5);
     setCurrentCards(shuffled);
     setCurrentCardIndex(0);
@@ -427,6 +500,7 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
     setIsFlipped(false);
     setIsFinished(false);
     setIsTransitioning(false);
+    setRatingGlow(null);
     setRatings({});
     setAnsweredBoxIds(new Set());
   };
@@ -644,7 +718,13 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
       if (!isFormulaCard && !isImageCard) {
         if (code === 'Space') {
           e.preventDefault(); // Prevents page scrolling
-          setIsFlipped(prev => !prev);
+          handleFlipCard();
+        } else if (key === 'ArrowLeft') {
+          e.preventDefault();
+          handlePrevCard();
+        } else if (key === 'ArrowRight') {
+          e.preventDefault();
+          handleNextCard();
         } else {
           if (key === '1') {
             handleRate('EASY');
@@ -654,6 +734,12 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
             handleRate('HARD');
           }
         }
+      } else if (key === 'ArrowLeft') {
+        e.preventDefault();
+        handlePrevCard();
+      } else if (key === 'ArrowRight') {
+        e.preventDefault();
+        handleNextCard();
       }
     };
 
@@ -884,10 +970,10 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
         <div>
           <button
             onClick={onBack}
-            className="flex items-center gap-1.5 text-xs font-bold text-gray-500 dark:text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 uppercase tracking-wider mb-1"
+            className="flex items-center gap-2 text-sm font-black text-gray-600 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400 uppercase tracking-wider mb-1.5 px-2.5 py-1.5 -ml-2 rounded-xl hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors min-h-[44px]"
           >
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M15 19l-7-7 7-7" />
             </svg>
             Salir
           </button>
@@ -908,11 +994,41 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
           </div>
         </div>
         
-        {/* Progress indicator */}
-        <div className="text-right">
+        {/* Progress indicator with quick Prev/Next arrows */}
+        <div className="text-right flex flex-col items-end gap-1">
           <div className="text-[10px] uppercase font-black text-gray-400 tracking-wider">Progreso</div>
-          <div className="text-sm font-black text-indigo-600 dark:text-indigo-400 font-mono leading-7">
-            {currentCardIndex + 1} / {currentCards.length}
+          <div className="flex items-center gap-1.5">
+            {activeMemoryMode === 'FLASHCARDS' && (
+              <button
+                type="button"
+                onClick={handlePrevCard}
+                disabled={currentCardIndex <= 0 || isTransitioning}
+                title="Tarjeta anterior (←)"
+                aria-label="Tarjeta anterior"
+                className="w-8 h-8 rounded-lg flex items-center justify-center bg-gray-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-gray-700 dark:text-gray-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
+                </svg>
+              </button>
+            )}
+            <div className="text-sm font-black text-indigo-600 dark:text-indigo-400 font-mono leading-7 min-w-[44px] text-center">
+              {currentCardIndex + 1} / {currentCards.length}
+            </div>
+            {activeMemoryMode === 'FLASHCARDS' && (
+              <button
+                type="button"
+                onClick={handleNextCard}
+                disabled={currentCardIndex + 1 >= currentCards.length || isTransitioning}
+                title="Siguiente tarjeta (→)"
+                aria-label="Siguiente tarjeta"
+                className="w-8 h-8 rounded-lg flex items-center justify-center bg-gray-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-gray-700 dark:text-gray-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -2643,96 +2759,201 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
         const frontImg = activeCard?.frontImageUrl || (activeCard?.type === 'TEXT' || !activeCard?.type ? activeCard?.imageUrl : undefined);
         const backImg = activeCard?.backImageUrl;
         const hasAnyImage = !!(frontImg || backImg);
+        const effectiveRating: 'EASY' | 'MEDIUM' | 'HARD' | undefined =
+          ratingGlow || (activeCard ? ratings[activeCard.id] : undefined) || activeCard?.difficulty;
+
+        const glowBorderClass =
+          ratingGlow === 'EASY'
+            ? 'border-emerald-400 dark:border-emerald-500 ring-2 ring-emerald-400/50'
+            : ratingGlow === 'MEDIUM'
+            ? 'border-amber-400 dark:border-amber-500 ring-2 ring-amber-400/50'
+            : ratingGlow === 'HARD'
+            ? 'border-rose-400 dark:border-rose-500 ring-2 ring-rose-400/50'
+            : 'border-dashed border-indigo-400 dark:border-indigo-700';
+
+        const glowAnimClass =
+          ratingGlow === 'EASY'
+            ? 'flashcard-glow-easy'
+            : ratingGlow === 'MEDIUM'
+            ? 'flashcard-glow-medium'
+            : ratingGlow === 'HARD'
+            ? 'flashcard-glow-hard'
+            : '';
+
+        const shimmerClass =
+          ratingGlow === 'EASY'
+            ? 'flashcard-shimmer-easy'
+            : ratingGlow === 'MEDIUM'
+            ? 'flashcard-shimmer-medium'
+            : ratingGlow === 'HARD'
+            ? 'flashcard-shimmer-hard'
+            : '';
+
+        const frontBorderClass = ratingGlow === 'EASY'
+          ? 'border-emerald-400 dark:border-emerald-500 flashcard-glow-easy'
+          : ratingGlow === 'MEDIUM'
+          ? 'border-amber-400 dark:border-amber-500 flashcard-glow-medium'
+          : ratingGlow === 'HARD'
+          ? 'border-rose-400 dark:border-rose-500 flashcard-glow-hard'
+          : 'border-indigo-100 dark:border-indigo-950';
+
+        const ratingBadgeStyle =
+          effectiveRating === 'EASY'
+            ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 border-emerald-400/50'
+            : effectiveRating === 'MEDIUM'
+            ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300 border-amber-400/50'
+            : effectiveRating === 'HARD'
+            ? 'bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-400/50'
+            : 'bg-gray-100 dark:bg-slate-800 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-slate-700';
+
+        const ratingLabel =
+          effectiveRating === 'EASY'
+            ? 'Fácil'
+            : effectiveRating === 'MEDIUM'
+            ? 'Casi'
+            : effectiveRating === 'HARD'
+            ? 'Difícil'
+            : 'Sin calificar';
+
+        const rateBurstGradient =
+          ratingGlow === 'EASY'
+            ? 'from-emerald-400/35 via-emerald-300/15 to-transparent border-emerald-400'
+            : ratingGlow === 'MEDIUM'
+            ? 'from-amber-400/35 via-amber-300/15 to-transparent border-amber-400'
+            : 'from-rose-400/35 via-rose-300/15 to-transparent border-rose-400';
 
         return (
-          <div className={`perspective-1000 w-full max-w-xl mx-auto ${hasAnyImage ? 'min-h-[460px] h-[480px] sm:h-[520px]' : 'min-h-[350px] h-[370px] sm:h-[400px]'} mb-8 relative`}>
-            <div 
-              ref={cardRef}
-              onClick={() => {
-                if (isTransitioning) return;
-                setIsFlipped(!isFlipped);
-              }}
-              className={`w-full h-full transform-style-3d transition-transform duration-500 cursor-pointer absolute ${
-                isFlipped ? 'rotate-y-180' : ''
-              }`}
+          <div className="flex items-center justify-center gap-2 sm:gap-4 w-full mb-8">
+            {/* Previous Card Arrow (Desktop flanking) */}
+            <button
+              type="button"
+              onClick={handlePrevCard}
+              disabled={currentCardIndex <= 0 || isTransitioning}
+              title="Tarjeta anterior (←)"
+              aria-label="Tarjeta anterior"
+              className="hidden md:flex shrink-0 w-12 h-12 rounded-full items-center justify-center bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-900 text-indigo-600 dark:text-indigo-300 shadow-lg hover:bg-indigo-50 dark:hover:bg-indigo-950/70 hover:scale-105 active:scale-95 disabled:opacity-25 disabled:cursor-not-allowed disabled:hover:scale-100 transition-all"
             >
-              {/* FRONT FACE (Backface hidden) */}
-              <div className="absolute inset-0 bg-white dark:bg-slate-900 border-2 border-indigo-100 dark:border-indigo-950 rounded-3xl p-6 sm:p-8 shadow-lg flex flex-col justify-between backface-hidden overflow-hidden">
-                <div className="flex justify-between items-center shrink-0">
-                  <span className="text-[9px] uppercase font-black text-indigo-400 tracking-widest bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 rounded">
-                    Pregunta / Recto
-                  </span>
-                  {(activeCard?.topic || topicName) && (
-                    <span className="text-xs font-semibold text-gray-400 dark:text-gray-500 max-w-[200px] truncate">
-                      {activeCard?.topic || topicName}
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+
+            <div className={`perspective-1000 w-full max-w-xl ${hasAnyImage ? 'min-h-[460px] h-[480px] sm:h-[520px]' : 'min-h-[350px] h-[370px] sm:h-[400px]'} relative`}>
+              <div 
+                ref={cardRef}
+                onClick={handleFlipCard}
+                className={`w-full h-full transform-style-3d transition-transform duration-500 cursor-pointer absolute ${
+                  isFlipped ? 'rotate-y-180' : ''
+                }`}
+              >
+                {/* FRONT FACE (Backface hidden) */}
+                <div className={`absolute inset-0 bg-white dark:bg-slate-900 border-2 ${frontBorderClass} rounded-3xl p-6 sm:p-8 shadow-lg flex flex-col justify-between backface-hidden overflow-hidden transition-all`}>
+                  {ratingGlow && (
+                    <div
+                      key={`front-burst-${flipAnimKey}-${ratingGlow}`}
+                      className={`absolute inset-0 rounded-3xl bg-gradient-to-tr ${rateBurstGradient} border-2 pointer-events-none z-20 flashcard-rate-burst`}
+                    />
+                  )}
+                  <div className="flex justify-between items-center shrink-0">
+                    <span className="text-[9px] uppercase font-black text-indigo-400 tracking-widest bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 rounded">
+                      Pregunta / Recto
                     </span>
-                  )}
-                </div>
+                    {(activeCard?.topic || topicName) && (
+                      <span className="text-xs font-semibold text-gray-400 dark:text-gray-500 max-w-[200px] truncate">
+                        {activeCard?.topic || topicName}
+                      </span>
+                    )}
+                  </div>
 
-                <div className="flex-grow min-h-0 flex flex-col items-center justify-center py-2 px-1 text-center my-auto overflow-y-auto overscroll-contain max-h-[350px] [scrollbar-width:thin] [scrollbar-color:rgba(99,102,241,0.3)_transparent] gap-3">
-                  {frontImg && (
-                    <div className="shrink-0 max-h-[190px] w-full flex items-center justify-center">
-                      <img
-                        src={frontImg}
-                        alt="Imagen de la pregunta"
-                        className="max-h-[180px] max-w-full object-contain rounded-xl border border-indigo-150 dark:border-indigo-900/60 shadow-sm bg-black/5 dark:bg-black/20 p-1"
-                        referrerPolicy="no-referrer"
-                      />
+                  <div className="flex-grow min-h-0 flex flex-col items-center justify-center py-2 px-1 text-center my-auto overflow-y-auto overscroll-contain max-h-[350px] [scrollbar-width:thin] [scrollbar-color:rgba(99,102,241,0.3)_transparent] gap-3">
+                    {frontImg && (
+                      <div className="shrink-0 max-h-[190px] w-full flex items-center justify-center">
+                        <img
+                          src={frontImg}
+                          alt="Imagen de la pregunta"
+                          className="max-h-[180px] max-w-full object-contain rounded-xl border border-indigo-150 dark:border-indigo-900/60 shadow-sm bg-black/5 dark:bg-black/20 p-1"
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                    )}
+                    <div className={`w-full max-w-full font-bold text-gray-800 dark:text-gray-100 break-words whitespace-pre-wrap selection:bg-indigo-100 ${getFrontFontSize(activeCard?.front || '')}`}>
+                      {formatQuestionText(activeCard?.front || '')}
                     </div>
-                  )}
-                  <div className={`w-full max-w-full font-bold text-gray-800 dark:text-gray-100 break-words whitespace-pre-wrap selection:bg-indigo-100 ${getFrontFontSize(activeCard?.front || '')}`}>
-                    {formatQuestionText(activeCard?.front || '')}
+                  </div>
+
+                  <div className="text-center text-xs text-indigo-400/80 dark:text-indigo-500/80 font-medium animate-pulse flex items-center justify-center gap-1.5 shrink-0">
+                    <span>Click o tecla Espacio para voltear</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
                   </div>
                 </div>
 
-                <div className="text-center text-xs text-indigo-400/80 dark:text-indigo-500/80 font-medium animate-pulse flex items-center justify-center gap-1.5 shrink-0">
-                  <span>Click o tecla Espacio para voltear</span>
-                  <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                  </svg>
-                </div>
-              </div>
-
-              {/* BACK FACE (Rotated 180 and Backface hidden) */}
-              <div className="absolute inset-0 bg-gradient-to-b from-indigo-50/20 to-indigo-100/5 dark:from-indigo-950/10 dark:to-indigo-950/30 border-2 border-dashed border-indigo-400 dark:border-indigo-800 rounded-3xl p-6 sm:p-8 shadow-lg flex flex-col justify-between backface-hidden rotate-y-180 overflow-hidden">
-                <div className="flex justify-between items-center shrink-0">
-                  <span className="text-[9px] uppercase font-black text-amber-500 tracking-widest bg-amber-50 dark:bg-amber-950/50 px-2.5 py-1 rounded">
-                    Respuesta / Verso
-                  </span>
-                  <span className="text-[10px] rounded uppercase font-bold text-gray-400 flex items-center gap-1">
-                    Anterior: {activeCard?.difficulty ? (
-                      activeCard.difficulty === 'EASY' ? (
-                        <span className="text-emerald-500 font-bold">Fácil</span>
-                      ) : activeCard.difficulty === 'MEDIUM' ? (
-                        <span className="text-amber-500 font-bold">Casi</span>
-                      ) : (
-                        <span className="text-rose-500 font-bold">Difícil</span>
-                      )
-                    ) : 'Ninguno'}
-                  </span>
-                </div>
-
-                <div className="flex-grow min-h-0 flex flex-col items-center justify-center py-2 px-1 text-center my-auto overflow-y-auto overscroll-contain max-h-[350px] [scrollbar-width:thin] [scrollbar-color:rgba(99,102,241,0.3)_transparent] gap-3">
-                  {backImg && (
-                    <div className="shrink-0 max-h-[190px] w-full flex items-center justify-center">
-                      <img
-                        src={backImg}
-                        alt="Imagen de la respuesta"
-                        className="max-h-[180px] max-w-full object-contain rounded-xl border border-amber-200/60 dark:border-amber-900/50 shadow-sm bg-black/5 dark:bg-black/20 p-1"
-                        referrerPolicy="no-referrer"
-                      />
-                    </div>
+                {/* BACK FACE (Rotated 180 and Backface hidden) */}
+                <div
+                  key={`back-face-${activeCard?.id || currentCardIndex}-${isFlipped && ratingGlow ? flipAnimKey : 0}`}
+                  className={`absolute inset-0 bg-gradient-to-b from-indigo-50/20 to-indigo-100/5 dark:from-indigo-950/15 dark:to-slate-900/95 border-2 ${isFlipped && ratingGlow ? `${glowBorderClass} ${glowAnimClass}` : 'border-dashed border-indigo-400 dark:border-indigo-800'} rounded-3xl p-6 sm:p-8 shadow-lg flex flex-col justify-between backface-hidden rotate-y-180 overflow-hidden`}
+                >
+                  {/* Diagonal glossy shimmer sweep only when actively rating */}
+                  {isFlipped && ratingGlow && (
+                    <div
+                      key={`shimmer-${flipAnimKey}-${ratingGlow}`}
+                      className={`flashcard-shimmer-overlay ${shimmerClass}`}
+                    />
                   )}
-                  <div className={`w-full max-w-full font-semibold text-indigo-950 dark:text-slate-100 break-words whitespace-pre-wrap select-text ${getBackFontSize(activeCard?.back || '')}`}>
-                    {formatQuestionText(activeCard?.back || '')}
-                  </div>
-                </div>
+                  {/* Immediate burst flash when rating button is pressed */}
+                  {ratingGlow && (
+                    <div
+                      key={`back-burst-${flipAnimKey}-${ratingGlow}`}
+                      className={`absolute inset-0 rounded-3xl bg-gradient-to-tr ${rateBurstGradient} border-2 pointer-events-none z-20 flashcard-rate-burst`}
+                    />
+                  )}
 
-                <div className="text-center text-xs text-amber-500/80 font-medium shrink-0">
-                  ¿Cuál fue la dificultad de esta tarjeta?
+                  <div className="flex justify-between items-center shrink-0 relative z-10">
+                    <span className="text-[9px] uppercase font-black text-amber-500 tracking-widest bg-amber-50 dark:bg-amber-950/50 px-2.5 py-1 rounded">
+                      Respuesta / Verso
+                    </span>
+                    <span className={`text-[10px] rounded-full uppercase font-black px-2.5 py-0.5 border flex items-center gap-1 ${ratingBadgeStyle}`}>
+                      {ratingLabel}
+                    </span>
+                  </div>
+
+                  <div className="flex-grow min-h-0 flex flex-col items-center justify-center py-2 px-1 text-center my-auto overflow-y-auto overscroll-contain max-h-[350px] [scrollbar-width:thin] [scrollbar-color:rgba(99,102,241,0.3)_transparent] gap-3 relative z-10">
+                    {backImg && (
+                      <div className="shrink-0 max-h-[190px] w-full flex items-center justify-center">
+                        <img
+                          src={backImg}
+                          alt="Imagen de la respuesta"
+                          className="max-h-[180px] max-w-full object-contain rounded-xl border border-amber-200/60 dark:border-amber-900/50 shadow-sm bg-black/5 dark:bg-black/20 p-1"
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                    )}
+                    <div className={`w-full max-w-full font-semibold text-indigo-950 dark:text-slate-100 break-words whitespace-pre-wrap select-text ${getBackFontSize(activeCard?.back || '')}`}>
+                      {formatQuestionText(activeCard?.back || '')}
+                    </div>
+                  </div>
+
+                  <div className="text-center text-xs text-amber-500/80 font-medium shrink-0 relative z-10">
+                    ¿Cuál fue la dificultad de esta tarjeta?
+                  </div>
                 </div>
               </div>
             </div>
+
+            {/* Next Card Arrow (Desktop flanking) */}
+            <button
+              type="button"
+              onClick={handleNextCard}
+              disabled={currentCardIndex + 1 >= currentCards.length || isTransitioning}
+              title="Siguiente tarjeta (→)"
+              aria-label="Siguiente tarjeta"
+              className="hidden md:flex shrink-0 w-12 h-12 rounded-full items-center justify-center bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-900 text-indigo-600 dark:text-indigo-300 shadow-lg hover:bg-indigo-50 dark:hover:bg-indigo-950/70 hover:scale-105 active:scale-95 disabled:opacity-25 disabled:cursor-not-allowed disabled:hover:scale-100 transition-all"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
           </div>
         );
       })())}
@@ -2741,18 +2962,43 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
       {activeMemoryMode === 'FLASHCARDS' && !isFormulaCard && !isImageCard && (
         <>
           <div className="max-w-xl mx-auto space-y-5">
-            {/* Toggle Flip button - always available and supports spacebar */}
-            <button
-              onClick={() => {
-                if (isTransitioning) return;
-                setIsFlipped(!isFlipped);
-              }}
-              disabled={isTransitioning}
-              className={`w-full py-4 ${isFlipped ? 'bg-indigo-100 text-indigo-700 dark:bg-slate-800 dark:text-indigo-400 hover:bg-indigo-200/60' : 'bg-indigo-600 hover:bg-indigo-700 text-white'} font-bold rounded-2xl shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-2`}
-            >
-              <span>{isFlipped ? 'Ocultar Respuesta' : 'Revelar Respuesta'}</span>
-              <kbd className={`px-2 py-0.5 ${isFlipped ? 'bg-indigo-200 dark:bg-slate-700 text-indigo-800 dark:text-indigo-300' : 'bg-indigo-500 text-white'} rounded text-[10px] font-mono capitalize`}>Space</kbd>
-            </button>
+            {/* Prev / Toggle Flip / Next bar */}
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <button
+                type="button"
+                onClick={handlePrevCard}
+                disabled={currentCardIndex <= 0 || isTransitioning}
+                title="Tarjeta anterior (←)"
+                aria-label="Tarjeta anterior"
+                className="shrink-0 w-14 h-14 rounded-2xl bg-white dark:bg-slate-800 border-2 border-indigo-200 dark:border-indigo-900 text-indigo-600 dark:text-indigo-300 shadow-md hover:bg-indigo-50 dark:hover:bg-indigo-950/70 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-all"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M15 19l-7-7 7-7" />
+                </svg>
+              </button>
+
+              <button
+                onClick={handleFlipCard}
+                disabled={isTransitioning}
+                className={`flex-1 py-4 ${isFlipped ? 'bg-indigo-100 text-indigo-700 dark:bg-slate-800 dark:text-indigo-400 hover:bg-indigo-200/60' : 'bg-indigo-600 hover:bg-indigo-700 text-white'} font-bold rounded-2xl shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-2`}
+              >
+                <span>{isFlipped ? 'Ocultar Respuesta' : 'Revelar Respuesta'}</span>
+                <kbd className={`hidden sm:inline-block px-2 py-0.5 ${isFlipped ? 'bg-indigo-200 dark:bg-slate-700 text-indigo-800 dark:text-indigo-300' : 'bg-indigo-500 text-white'} rounded text-[10px] font-mono capitalize`}>Space</kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleNextCard}
+                disabled={currentCardIndex + 1 >= currentCards.length || isTransitioning}
+                title="Siguiente tarjeta (→)"
+                aria-label="Siguiente tarjeta"
+                className="shrink-0 w-14 h-14 rounded-2xl bg-white dark:bg-slate-800 border-2 border-indigo-200 dark:border-indigo-900 text-indigo-600 dark:text-indigo-300 shadow-md hover:bg-indigo-50 dark:hover:bg-indigo-950/70 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-all"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
 
             {/* Rating Section - Always visible for classic flashcards */}
             <div className="space-y-2 mt-4">
@@ -2763,7 +3009,8 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
                 {/* FACIL (Key 1) */}
                 <button
                   onClick={() => handleRate('EASY')}
-                  className="py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl shadow-md transition-all active:scale-[0.98] flex flex-col items-center justify-center gap-0.5 border-b-4 border-emerald-800"
+                  disabled={isTransitioning}
+                  className="py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl shadow-md transition-all active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed flex flex-col items-center justify-center gap-0.5 border-b-4 border-emerald-800"
                 >
                   <span className="text-sm">Fácil</span>
                   <kbd className="hidden sm:inline-block px-1.5 py-0.2 bg-emerald-500/50 rounded text-[9px] font-mono">Teclado 1</kbd>
@@ -2772,7 +3019,8 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
                 {/* CASI (Key 2) */}
                 <button
                   onClick={() => handleRate('MEDIUM')}
-                  className="py-4 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-2xl shadow-md transition-all active:scale-[0.98] flex flex-col items-center justify-center gap-0.5 border-b-4 border-amber-700"
+                  disabled={isTransitioning}
+                  className="py-4 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-2xl shadow-md transition-all active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed flex flex-col items-center justify-center gap-0.5 border-b-4 border-amber-700"
                 >
                   <span className="text-sm">Casi</span>
                   <kbd className="hidden sm:inline-block px-1.5 py-0.2 bg-amber-400/50 rounded text-[9px] font-mono">Teclado 2</kbd>
@@ -2781,7 +3029,8 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
                 {/* DIFICIL (Key 3) */}
                 <button
                   onClick={() => handleRate('HARD')}
-                  className="py-4 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-2xl shadow-md transition-all active:scale-[0.98] flex flex-col items-center justify-center gap-0.5 border-b-4 border-rose-800"
+                  disabled={isTransitioning}
+                  className="py-4 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-2xl shadow-md transition-all active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed flex flex-col items-center justify-center gap-0.5 border-b-4 border-rose-800"
                 >
                   <span className="text-sm">Difícil</span>
                   <kbd className="hidden sm:inline-block px-1.5 py-0.2 bg-rose-500/50 rounded text-[9px] font-mono">Teclado 3</kbd>
@@ -2791,7 +3040,7 @@ const FlashcardsPlayView: React.FC<FlashcardsPlayViewProps> = ({
           </div>
 
           <div className="text-center text-xs text-gray-400 dark:text-gray-600 mt-8 leading-relaxed max-w-sm mx-auto">
-            Tip: Puedes usar las teclas <kbd className="px-1.5 py-0.2 bg-gray-100 dark:bg-slate-800 rounded font-mono border">Espacio</kbd> para voltear la tarjeta y <kbd className="px-1.5 py-0.1 bg-gray-100 dark:bg-slate-800 rounded font-mono border">1</kbd>, <kbd className="px-1.5 py-0.1 bg-gray-100 dark:bg-slate-800 rounded font-mono border">2</kbd> o <kbd className="px-1.5 py-0.1 bg-gray-100 dark:bg-slate-800 rounded font-mono border">3</kbd> para calificarla sin tocar el mouse.
+            Tip: Usa <kbd className="px-1.5 py-0.2 bg-gray-100 dark:bg-slate-800 rounded font-mono border">Espacio</kbd> para voltear, <kbd className="px-1.5 py-0.2 bg-gray-100 dark:bg-slate-800 rounded font-mono border">←</kbd> / <kbd className="px-1.5 py-0.2 bg-gray-100 dark:bg-slate-800 rounded font-mono border">→</kbd> para cambiar de tarjeta y <kbd className="px-1.5 py-0.1 bg-gray-100 dark:bg-slate-800 rounded font-mono border">1</kbd>, <kbd className="px-1.5 py-0.1 bg-gray-100 dark:bg-slate-800 rounded font-mono border">2</kbd> o <kbd className="px-1.5 py-0.1 bg-gray-100 dark:bg-slate-800 rounded font-mono border">3</kbd> para calificarla.
           </div>
         </>
       )}
