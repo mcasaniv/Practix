@@ -81,6 +81,16 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
     return selectedExamProcesses || retakeExam?.selectedExamProcesses;
   }, [selectedExamProcesses, retakeExam]);
 
+  const activeSubjectsFilter = useMemo(() => {
+    return selectedExamSubjects ?? retakeExam?.selectedExamSubjects;
+  }, [selectedExamSubjects, retakeExam]);
+
+  const isCustomSubsetExam = useMemo(() => {
+    const activeAreaConfig = AREA_EXAM_CONFIGS[selectedArea] || AREA_EXAM_CONFIGS['Biomédicas'];
+    if (!activeSubjectsFilter || activeSubjectsFilter.length === 0) return false;
+    return Object.keys(activeAreaConfig).some(k => !activeSubjectsFilter.includes(k));
+  }, [activeSubjectsFilter, selectedArea]);
+
   const basePool = useMemo(() => {
     if (questionSource === 'PRACTICED') {
       return questions.filter(q => getTopicResultForSubject(results, q.subject, q.topic) !== undefined);
@@ -147,12 +157,14 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
           finalSelection.push({ question: q, weight, category: catName, readingText });
         }
       });
-      const retakeRawSum = finalSelection.reduce((acc, curr) => acc + curr.weight, 0);
-      if (retakeRawSum > 0) {
-        const scale = 100 / retakeRawSum;
-        finalSelection.forEach(item => {
-          item.weight = item.weight * scale;
-        });
+      if (!isCustomSubsetExam) {
+        const retakeRawSum = finalSelection.reduce((acc, curr) => acc + curr.weight, 0);
+        if (retakeRawSum > 0) {
+          const scale = 100 / retakeRawSum;
+          finalSelection.forEach(item => {
+            item.weight = item.weight * scale;
+          });
+        }
       }
       return finalSelection;
     }
@@ -425,13 +437,16 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
       });
     }
 
-    // Normalizar pesos para que el puntaje total en todos los exámenes simulacro sea exactamente 100
-    const rawTotalWeight = finalSelection.reduce((acc, curr) => acc + curr.weight, 0);
-    if (rawTotalWeight > 0) {
-      const scaleFactor = 100 / rawTotalWeight;
-      finalSelection.forEach(item => {
-        item.weight = item.weight * scaleFactor;
-      });
+    // Normalizar pesos a 100 solo en simulacros completos; en exámenes personalizados por cursos
+    // mantener el puntaje real según el peso oficial de cada materia seleccionada.
+    if (!isCustomSubsetExam) {
+      const rawTotalWeight = finalSelection.reduce((acc, curr) => acc + curr.weight, 0);
+      if (rawTotalWeight > 0) {
+        const scaleFactor = 100 / rawTotalWeight;
+        finalSelection.forEach(item => {
+          item.weight = item.weight * scaleFactor;
+        });
+      }
     }
 
     // Ordenar preguntas según la estructura oficial de materias y agrupar textos de lectura
@@ -449,7 +464,7 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
       const textIdB = b.readingText?.id || '';
       return textIdA.localeCompare(textIdB);
     });
-  }, [basePool, questions, readingTexts, selectedExamSubjects, selectedArea, retakeExam, activeWeeks, activeProcesses]);
+  }, [basePool, questions, readingTexts, selectedExamSubjects, selectedArea, retakeExam, activeWeeks, activeProcesses, isCustomSubsetExam]);
 
   const [activeQuestions, setActiveQuestions] = useState<{ question: Question; weight: number; category: string; readingText?: ReadingText }[]>([]);
 
@@ -485,7 +500,7 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
       questionIds: examQuestions.map(item => item.question.id),
       totalQuestions: examQuestions.length,
       createdAt: retakeExam?.createdAt || Date.now(),
-      selectedExamSubjects: selectedExamSubjects,
+      selectedExamSubjects: activeSubjectsFilter,
       selectedExamWeeks: activeWeeks,
       attemptsCount: (retakeExam?.attemptsCount || 0) + 1
     };
@@ -497,8 +512,9 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
   const maxPossibleScore = useMemo(() => {
     if (selectedQuestions.length === 0) return 0;
     const sum = selectedQuestions.reduce((acc, curr) => acc + curr.weight, 0);
-    return Math.abs(sum - 100) < 0.001 ? 100 : sum;
-  }, [selectedQuestions]);
+    if (!isCustomSubsetExam && Math.abs(sum - 100) < 0.001) return 100;
+    return sum;
+  }, [selectedQuestions, isCustomSubsetExam]);
 
   const [timeLeft, setTimeLeft] = useState(9000);
 
@@ -542,7 +558,7 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
       maxScore: maxPossibleScore,
       solvedAt: Date.now(),
       createdAt: retakeExam?.createdAt || Date.now(),
-      selectedExamSubjects: selectedExamSubjects,
+      selectedExamSubjects: activeSubjectsFilter,
       selectedExamWeeks: activeWeeks,
       selectedExamProcesses: activeProcesses,
       attemptsCount: retakeExam?.attemptsCount ? retakeExam.attemptsCount + 1 : 1,
@@ -756,7 +772,12 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
                 </tr>
               </tbody>
             </table>
-            {selectedQuestions.length > 0 && Object.entries(configToUse).some(([cat, cfg]) => selectedQuestions.filter(i => i.category === cat).length !== cfg.count) && (
+            {selectedQuestions.length > 0 && isCustomSubsetExam && (
+              <div className="px-4 py-2.5 bg-indigo-50/50 dark:bg-indigo-950/30 border-t border-indigo-100 dark:border-indigo-900/40 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 text-center">
+                Puntaje calculado según el peso oficial de cada materia seleccionada (Área {selectedArea}).
+              </div>
+            )}
+            {selectedQuestions.length > 0 && !isCustomSubsetExam && Object.entries(configToUse).some(([cat, cfg]) => selectedQuestions.filter(i => i.category === cat).length !== cfg.count) && (
               <div className="px-4 py-2.5 bg-indigo-50/50 dark:bg-indigo-950/30 border-t border-indigo-100 dark:border-indigo-900/40 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 text-center">
                 Pesos ajustados proporcionalmente para mantener un puntaje total exacto de 100.0000 pts.
               </div>
@@ -872,7 +893,10 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
               <div className="text-center px-4 py-2.5 bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-2xl">
                 <span className="text-[10px] uppercase font-black text-gray-400 block tracking-widest">Puntaje Anterior</span>
                 <span className="text-xl font-black text-gray-500 dark:text-gray-400">
-                  {(retakeExam.maxScore && retakeExam.maxScore > 0 ? ((retakeExam.score ?? 0) / retakeExam.maxScore) * 100 : (retakeExam.score ?? 0)).toFixed(2)}
+                  {(!isCustomSubsetExam && retakeExam.maxScore && retakeExam.maxScore > 0
+                    ? ((retakeExam.score ?? 0) / retakeExam.maxScore) * 100
+                    : (retakeExam.score ?? 0)
+                  ).toFixed(2)}
                 </span>
               </div>
             )}
@@ -884,7 +908,9 @@ const MegaQuizView: React.FC<MegaQuizViewProps> = ({
                 {(isReviewMode && retakeExam
                   ? (retakeExam.userAnswers
                     ? detailedResults.totalScore
-                    : (retakeExam.maxScore && retakeExam.maxScore > 0 ? ((retakeExam.score ?? 0) / retakeExam.maxScore) * 100 : (retakeExam.score ?? 0)))
+                    : (!isCustomSubsetExam && retakeExam.maxScore && retakeExam.maxScore > 0
+                      ? ((retakeExam.score ?? 0) / retakeExam.maxScore) * 100
+                      : (retakeExam.score ?? 0)))
                   : (detailedResults.totalScore ?? 0)
                 ).toFixed(2)} / {(maxPossibleScore || 100).toFixed(2)}
               </span>
