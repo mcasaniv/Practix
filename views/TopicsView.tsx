@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Question, ReadingText, TopicResult, SavedExam } from '../types';
-import { getQuestionProcess, getQuestionWeek, getProcessBadgeStyle, getProcessShortName, getAvailableProcesses, getQuestionArea, getQuestionAreas, matchesQuestionArea, getAreaBadgeStyle, matchesSubject, getTopicResultForSubject, normalizeSubjectName } from '../utils';
+import { Question, ReadingText, TopicResult, SavedExam, RandomPracticeState } from '../types';
+import { getQuestionProcess, getQuestionWeek, getProcessBadgeStyle, getProcessShortName, getAvailableProcesses, getQuestionArea, getQuestionAreas, matchesQuestionArea, getAreaBadgeStyle, matchesSubject, getTopicResultForSubject, normalizeSubjectName, shuffleArray } from '../utils';
 import { PrintExamModal } from '../components/PrintExamModal';
 import { UploadExamQuestionsModal } from '../components/UploadExamQuestionsModal';
+import { Shuffle } from 'lucide-react';
 
 interface TopicsViewProps {
   subjectName: string;
@@ -29,6 +30,8 @@ interface TopicsViewProps {
   onToast?: (msg: string) => void;
   initialProcess?: string;
   onSelectProcessChange?: (process: string) => void;
+  randomPractice?: RandomPracticeState;
+  onOpenRandomPractice?: () => void;
 }
 
 const TopicsView: React.FC<TopicsViewProps> = ({ 
@@ -55,7 +58,9 @@ const TopicsView: React.FC<TopicsViewProps> = ({
   selectedArea,
   onToast,
   initialProcess,
-  onSelectProcessChange
+  onSelectProcessChange,
+  randomPractice,
+  onOpenRandomPractice
 }) => {
   // Función para recuperar el proceso de admisión recordado para esta materia o en toda la app
   const getStoredProcess = (): string => {
@@ -251,7 +256,7 @@ const TopicsView: React.FC<TopicsViewProps> = ({
   }, [questions]);
 
   // Preguntas filtradas según el proceso de admisión Y el área de postulación seleccionada
-  const filteredQuestions = useMemo(() => {
+  const filteredQuestions: Question[] = useMemo(() => {
     return questions.filter(q => {
       if (effectiveProcess && getQuestionProcess(q) !== effectiveProcess) return false;
       if (!matchesQuestionArea(q, activeAreaFilter)) return false;
@@ -446,7 +451,7 @@ const TopicsView: React.FC<TopicsViewProps> = ({
 
     if (mixedDistMode === 'TOTAL') {
       const count = Math.min(Math.max(1, mixedCount), filteredQuestions.length);
-      const shuffled = [...filteredQuestions].sort(() => 0.5 - Math.random());
+      const shuffled = shuffleArray(filteredQuestions);
       selected = shuffled.slice(0, count);
       customTitle = `Examen Mixto (${selected.length} preguntas)`;
     } else if (mixedDistMode === 'PER_TOPIC') {
@@ -454,12 +459,12 @@ const TopicsView: React.FC<TopicsViewProps> = ({
       topics.forEach(t => {
         const topicQuestions = filteredQuestions.filter(q => q.topic === t.name);
         if (topicQuestions.length > 0) {
-          const shuffled = [...topicQuestions].sort(() => 0.5 - Math.random());
+          const shuffled = shuffleArray(topicQuestions);
           const toTake = Math.min(perTopicCount, shuffled.length);
           collected.push(...shuffled.slice(0, toTake));
         }
       });
-      selected = collected.sort(() => 0.5 - Math.random());
+      selected = shuffleArray(collected);
       customTitle = `Examen Mixto (${perTopicCount} ${perTopicCount === 1 ? 'pregunta' : 'preguntas'} por tema)`;
     } else if (mixedDistMode === 'PER_WEEK') {
       const collected: Question[] = [];
@@ -473,12 +478,12 @@ const TopicsView: React.FC<TopicsViewProps> = ({
 
       weekGroups.forEach((qList) => {
         if (qList.length > 0) {
-          const shuffled = [...qList].sort(() => 0.5 - Math.random());
+          const shuffled = shuffleArray(qList);
           const toTake = Math.min(perWeekCount, shuffled.length);
-          collected.push(...qList.slice(0, toTake));
+          collected.push(...shuffled.slice(0, toTake));
         }
       });
-      selected = collected.sort(() => 0.5 - Math.random());
+      selected = shuffleArray(collected);
       customTitle = `Examen Mixto (${perWeekCount} ${perWeekCount === 1 ? 'pregunta' : 'preguntas'} por semana)`;
     }
 
@@ -779,7 +784,7 @@ const TopicsView: React.FC<TopicsViewProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
           {subjectName === 'Simulacros Oficiales' && onSaveQuestions && (
             <button
               onClick={() => {
@@ -795,6 +800,33 @@ const TopicsView: React.FC<TopicsViewProps> = ({
               <span>Subir Preguntas</span>
             </button>
           )}
+
+          {onOpenRandomPractice &&
+            questions.length > 0 &&
+            subjectName !== 'Exámenes Rendidos' &&
+            subjectName !== 'Exámenes Simulacros' &&
+            subjectName !== 'Simulacros Oficiales' && (() => {
+              const idSet = new Set(questions.map(q => q.id));
+              const played = (randomPractice?.playedQuestionIds || []).filter(id => idSet.has(id)).length;
+              const avg = randomPractice && randomPractice.totalAnswered > 0
+                ? (randomPractice.totalCorrect / randomPractice.totalAnswered) * 100
+                : null;
+              return (
+                <button
+                  type="button"
+                  onClick={onOpenRandomPractice}
+                  className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-95 text-white px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-black transition-all shadow-md shadow-emerald-600/20 flex items-center gap-2 min-h-[40px] shrink-0 cursor-pointer"
+                  title={`Jugar todo el banco de ${subjectName} al azar sin repetir preguntas`}
+                >
+                  <Shuffle className="w-4 h-4 shrink-0" />
+                  <span>Práctica aleatoria</span>
+                  <span className="bg-white/20 text-white text-[10px] font-black font-mono px-1.5 py-0.5 rounded-md">
+                    {played}/{questions.length}
+                    {avg !== null ? ` • ${avg.toFixed(0)}%` : ''}
+                  </span>
+                </button>
+              );
+            })()}
 
           {topics.length > 0 && (
             <div className="flex bg-gray-100 dark:bg-[#030d42] p-1 rounded-xl border border-gray-200 dark:border-indigo-900/60 text-xs font-bold shrink-0 self-start sm:self-auto">

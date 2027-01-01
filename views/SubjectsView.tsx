@@ -1,7 +1,8 @@
 import React from 'react';
 import { ACADEMIC_STRUCTURE } from '../constants';
-import { CourseStructure, Question, TopicResult, SavedExam, TargetArea } from '../types';
-import { matchesQuestionArea, getAreaBadgeStyle, matchesSubject } from '../utils';
+import { CourseStructure, Question, TopicResult, SavedExam, TargetArea, RandomPracticeState } from '../types';
+import { matchesQuestionArea, getAreaBadgeStyle, matchesSubject, normalizeSubjectName } from '../utils';
+import { Shuffle } from 'lucide-react';
 
 interface SubjectsViewProps {
   courseName: string;
@@ -9,6 +10,7 @@ interface SubjectsViewProps {
   results?: Record<string, TopicResult>;
   savedExams?: SavedExam[];
   incorrectQuestionIds?: string[];
+  randomPracticeBySubject?: Record<string, RandomPracticeState>;
   selectedArea?: TargetArea;
   onSelectSubject: (subject: string) => void;
   academicStructure?: CourseStructure[];
@@ -19,6 +21,7 @@ const SubjectsView: React.FC<SubjectsViewProps> = ({
   questions = [],
   savedExams = [],
   incorrectQuestionIds = [],
+  randomPracticeBySubject = {},
   selectedArea = 'Biomédicas',
   onSelectSubject,
   academicStructure = ACADEMIC_STRUCTURE
@@ -72,6 +75,14 @@ const SubjectsView: React.FC<SubjectsViewProps> = ({
           const isOfficialExamsSubject = subject === 'Simulacros Oficiales';
           const incorrectSet = new Set(incorrectQuestionIds);
           const mistakesCount = subjectQuestions.filter(q => incorrectSet.has(q.id)).length;
+          const subjectRand = randomPracticeBySubject[normalizeSubjectName(subject)];
+          const subjectIdSet = new Set(subjectQuestions.map(q => q.id));
+          const randPlayedCount = !isSavedExamsSubject && !isOfficialExamsSubject && subjectRand
+            ? subjectRand.playedQuestionIds.filter(id => subjectIdSet.has(id)).length
+            : 0;
+          const randAvg = subjectRand && subjectRand.totalAnswered > 0
+            ? (subjectRand.totalCorrect / subjectRand.totalAnswered) * 100
+            : null;
           
           return (
             <div 
@@ -80,7 +91,7 @@ const SubjectsView: React.FC<SubjectsViewProps> = ({
               className="bg-white dark:bg-slate-900 border border-gray-100 dark:border-slate-800 hover:border-indigo-200 dark:hover:border-slate-700 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md active:scale-[0.98] cursor-pointer group transition-all flex items-center justify-between min-h-[58px]"
             >
               <div className="min-w-0 pr-3">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-base sm:text-lg font-black text-gray-800 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors truncate">
                     {subject}
                   </h3>
@@ -90,7 +101,7 @@ const SubjectsView: React.FC<SubjectsViewProps> = ({
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] font-bold text-gray-400 dark:text-white/80">
+                <span className="text-[11px] font-bold text-gray-400 dark:text-white/80 block">
                   {isSavedExamsSubject
                     ? (savedExams.length > 0 
                         ? `${savedExams.length} ${savedExams.length === 1 ? 'examen registrado' : 'exámenes registrados'}` 
@@ -105,6 +116,13 @@ const SubjectsView: React.FC<SubjectsViewProps> = ({
                             : `${subjectQuestionsCount} preguntas disponibles`)
                         : 'Sin preguntas registradas')}
                 </span>
+                {!isSavedExamsSubject && !isOfficialExamsSubject && (randPlayedCount > 0 || randAvg !== null) && (
+                  <div className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/60 text-[10px] font-bold font-mono">
+                    <Shuffle className="w-2.5 h-2.5" />
+                    <span>{randPlayedCount}/{subjectQuestionsCount} al azar</span>
+                    {randAvg !== null && <span>• {randAvg.toFixed(0)}%</span>}
+                  </div>
+                )}
               </div>
               <div className="w-8 h-8 rounded-full bg-indigo-50 dark:bg-slate-800 flex items-center justify-center text-indigo-600 dark:text-white border border-indigo-100 dark:border-slate-700 group-hover:bg-indigo-600 group-hover:text-white dark:group-hover:bg-indigo-600 dark:group-hover:text-white transition-all shrink-0">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">

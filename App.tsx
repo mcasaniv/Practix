@@ -17,6 +17,7 @@ import FlashcardsPlayView from './views/FlashcardsPlayView';
 import { CustomDecksView } from './views/CustomDecksView';
 import { StatsView } from './views/StatsView';
 import { ProgressView } from './views/ProgressView';
+import { RandomPracticeView } from './views/RandomPracticeView';
 import { ProfileView } from './views/ProfileView';
 
 const sanitizeDatabase = (data: AppDatabase): AppDatabase => {
@@ -618,6 +619,86 @@ const App: React.FC = () => {
         correctQuestionIds.forEach(id => nextIncorrect.delete(id));
       }
 
+      // If this round came from a subject's Random Practice, register played question IDs and cumulative average for that subject
+      if (nav.isRandomPractice) {
+        const subjectKey = normalizeSubjectName(nav.randomPracticeMeta?.subject || subject);
+        const prevMap = prev.randomPracticeBySubject || {};
+        const prevRand = prevMap[subjectKey] || {
+          playedQuestionIds: [],
+          correctQuestionIds: [],
+          totalCorrect: 0,
+          totalAnswered: 0,
+          sessions: []
+        };
+        const playedSet = new Set(prevRand.playedQuestionIds);
+        const correctSet = new Set(prevRand.correctQuestionIds);
+
+        const roundIdsFromSplit = [
+          ...(correctQuestionIds || []),
+          ...(wrongQuestionIds || [])
+        ];
+        const roundIds =
+          roundIdsFromSplit.length > 0
+            ? Array.from(new Set(roundIdsFromSplit))
+            : (nav.mixedQuestions || []).map(q => q.id);
+
+        roundIds.forEach(id => playedSet.add(id));
+        if (correctQuestionIds) {
+          correctQuestionIds.forEach(id => correctSet.add(id));
+        }
+        if (wrongQuestionIds) {
+          wrongQuestionIds.forEach(id => correctSet.delete(id));
+        }
+
+        if (nav.randomPracticeMeta?.isMistakesReview) {
+          return {
+            ...prev,
+            totalPracticed: (prev.totalPracticed || 0) + total,
+            customDecks: updatedCustomDecks,
+            incorrectQuestionIds: Array.from(nextIncorrect),
+            randomPracticeBySubject: {
+              ...prevMap,
+              [subjectKey]: {
+                ...prevRand,
+                playedQuestionIds: Array.from(playedSet),
+                correctQuestionIds: Array.from(correctSet)
+              }
+            }
+          };
+        }
+
+        const session = {
+          id: crypto.randomUUID(),
+          date: Date.now(),
+          score,
+          total,
+          percentage: total > 0 ? (score / total) * 100 : 0,
+          questionIds: roundIds,
+          mode,
+          process: nav.randomPracticeMeta?.process,
+          area: nav.randomPracticeMeta?.area,
+          course: nav.randomPracticeMeta?.course,
+          subject: subjectKey
+        };
+
+        return {
+          ...prev,
+          totalPracticed: (prev.totalPracticed || 0) + total,
+          customDecks: updatedCustomDecks,
+          incorrectQuestionIds: Array.from(nextIncorrect),
+          randomPracticeBySubject: {
+            ...prevMap,
+            [subjectKey]: {
+              playedQuestionIds: Array.from(playedSet),
+              correctQuestionIds: Array.from(correctSet),
+              totalCorrect: prevRand.totalCorrect + score,
+              totalAnswered: prevRand.totalAnswered + total,
+              sessions: [session, ...prevRand.sessions].slice(0, 200)
+            }
+          }
+        };
+      }
+
       const nextResults = { ...(prev.results || {}) };
       if (normalizedSubject === 'Historia') {
         delete nextResults[`Historia del Perú|${topic}`];
@@ -635,7 +716,7 @@ const App: React.FC = () => {
         results: nextResults
       };
     });
-  }, [nav.selectedDeckId]);
+  }, [nav.selectedDeckId, nav.isRandomPractice, nav.mixedQuestions, nav.randomPracticeMeta]);
 
   const handleSaveExamResult = useCallback((savedExam: SavedExam) => {
     setDb(prev => {
@@ -818,9 +899,63 @@ const App: React.FC = () => {
     }));
   }, []);
 
+  const handleResetRandomPractice = useCallback((subjectName: string, resetType: 'POOL_ONLY' | 'ALL') => {
+    const subjectKey = normalizeSubjectName(subjectName);
+    setDb(prev => {
+      const prevMap = prev.randomPracticeBySubject || {};
+      if (resetType === 'ALL') {
+        return {
+          ...prev,
+          randomPracticeBySubject: {
+            ...prevMap,
+            [subjectKey]: {
+              playedQuestionIds: [],
+              correctQuestionIds: [],
+              totalCorrect: 0,
+              totalAnswered: 0,
+              sessions: []
+            }
+          }
+        };
+      }
+      const prevRand = prevMap[subjectKey] || {
+        playedQuestionIds: [],
+        correctQuestionIds: [],
+        totalCorrect: 0,
+        totalAnswered: 0,
+        sessions: []
+      };
+      return {
+        ...prev,
+        randomPracticeBySubject: {
+          ...prevMap,
+          [subjectKey]: {
+            ...prevRand,
+            playedQuestionIds: [],
+            correctQuestionIds: []
+          }
+        }
+      };
+    });
+    showToast(
+      resetType === 'ALL'
+        ? `Práctica aleatoria de ${subjectName} reiniciada por completo.`
+        : `Preguntas de ${subjectName} reiniciadas. Tu historial y promedio se conservan.`
+    );
+  }, [showToast]);
+
   const handleBack = useCallback(() => {
     setNav(prev => {
-      if (prev.view === 'ADMIN' || prev.view === 'MEGA_QUIZ' || prev.view === 'EXAM_SETUP' || prev.view === 'STATS' || prev.view === 'PROGRESS' || prev.view === 'PROFILE' || prev.view === 'CUSTOM_DECKS') return { ...prev, view: 'HOME', examMode: undefined, selectedExamSubjects: undefined, selectedExamWeeks: undefined, retakeExam: undefined };
+      if (prev.view === 'RANDOM_PRACTICE') {
+        return {
+          ...prev,
+          view: prev.selectedSubject ? 'TOPICS' : 'HOME',
+          isRandomPractice: undefined,
+          randomPracticeMeta: undefined
+        };
+      }
+      if (prev.view === 'ADMIN' || prev.view === 'MEGA_QUIZ' || prev.view === 'EXAM_SETUP' || prev.view === 'STATS' || prev.view === 'PROGRESS' || prev.view === 'PROFILE' || prev.view === 'CUSTOM_DECKS') return { ...prev, view: 'HOME', examMode: undefined, selectedExamSubjects: undefined, selectedExamWeeks: undefined, retakeExam: undefined, isRandomPractice: undefined, randomPracticeMeta: undefined };
+      if (prev.view === 'MIXED_QUIZ' && prev.isRandomPractice) return { ...prev, view: 'RANDOM_PRACTICE', mixedQuestions: undefined, isRandomPractice: undefined, randomPracticeMeta: undefined };
       if (prev.view === 'QUIZ' || prev.view === 'MIXED_QUIZ') return { ...prev, view: 'TOPICS', mixedQuestions: undefined };
       if (prev.view === 'TOPICS') return { ...prev, view: 'SUBJECTS', selectedTopic: undefined };
       if (prev.view === 'SUBJECTS') return { ...prev, view: 'HOME', selectedSubject: undefined };
@@ -835,7 +970,7 @@ const App: React.FC = () => {
 
   const renderView = () => {
     switch (nav.view) {
-      case 'HOME':
+      case 'HOME': {
         return (
           <HomeView 
             academicStructure={academicStructure}
@@ -853,6 +988,40 @@ const App: React.FC = () => {
             customDecks={db.customDecks || []}
           />
         );
+      }
+      case 'RANDOM_PRACTICE': {
+        const subjectName = nav.selectedSubject || '';
+        const subjectKey = normalizeSubjectName(subjectName);
+        return (
+          <RandomPracticeView
+            subjectName={subjectName}
+            courseName={nav.selectedCourse}
+            questions={db.questions.filter(q => matchesSubject(q.subject, subjectName))}
+            randomPractice={db.randomPracticeBySubject?.[subjectKey]}
+            onStartRound={(selectedQuestions, mode, title, meta) =>
+              handleNavigate('MIXED_QUIZ', {
+                selectedCourse: nav.selectedCourse,
+                selectedSubject: subjectName,
+                selectedTopic: title,
+                mixedQuestions: selectedQuestions,
+                quizMode: mode,
+                isRandomPractice: true,
+                randomPracticeMeta: meta
+              })
+            }
+            onReset={(resetType) => handleResetRandomPractice(subjectName, resetType)}
+            onToast={showToast}
+            onBack={() =>
+              handleNavigate(subjectName ? 'TOPICS' : 'HOME', {
+                selectedCourse: nav.selectedCourse,
+                selectedSubject: subjectName || undefined,
+                isRandomPractice: undefined,
+                randomPracticeMeta: undefined
+              })
+            }
+          />
+        );
+      }
       case 'EXAM_SETUP':
         return (
           <ExamSetupView 
@@ -878,11 +1047,13 @@ const App: React.FC = () => {
             results={db.results || {}}
             savedExams={db.savedExams || []}
             incorrectQuestionIds={db.incorrectQuestionIds || []}
+            randomPracticeBySubject={db.randomPracticeBySubject || {}}
             selectedArea={selectedArea}
             onSelectSubject={(subject) => handleNavigate('TOPICS', { selectedCourse: nav.selectedCourse, selectedSubject: subject })} 
           />
         );
-      case 'TOPICS':
+      case 'TOPICS': {
+        const subjectRand = db.randomPracticeBySubject?.[normalizeSubjectName(nav.selectedSubject)];
         return (
           <TopicsView 
             key={nav.selectedSubject}
@@ -894,6 +1065,8 @@ const App: React.FC = () => {
             results={db.results || {}}
             savedExams={db.savedExams || []}
             incorrectQuestionIds={db.incorrectQuestionIds || []}
+            randomPractice={subjectRand}
+            onOpenRandomPractice={() => handleNavigate('RANDOM_PRACTICE', { selectedCourse: nav.selectedCourse, selectedSubject: nav.selectedSubject })}
             onSelectTopic={(topic, mode, process, areaFilter) => handleNavigate('QUIZ', { selectedTopic: topic, quizMode: mode, selectedProcess: process, selectedAreaFilter: areaFilter })}
             onStartMixedQuiz={(questions, mode, customTitle) => handleNavigate('MIXED_QUIZ', { selectedTopic: customTitle || 'Examen Mixto', mixedQuestions: questions, quizMode: mode })}
             onStartMistakesQuiz={handleStartMistakesQuiz}
@@ -912,6 +1085,7 @@ const App: React.FC = () => {
             onSelectProcessChange={(proc) => setNav(prev => ({ ...prev, selectedProcess: proc }))}
           />
         );
+      }
       case 'QUIZ': {
         const areaToFilter = nav.selectedAreaFilter || selectedArea;
         const topicFilteredQuestions = db.questions.filter(q => 

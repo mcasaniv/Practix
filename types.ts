@@ -134,6 +134,28 @@ export interface CustomDeck {
   lastPracticedAt?: number;
 }
 
+export interface RandomPracticeSession {
+  id: string;
+  date: number;
+  score: number;
+  total: number;
+  percentage: number;
+  questionIds: string[];
+  mode: 'CLASSIC' | 'QUIZZIZ';
+  process?: string;
+  area?: AcademicArea;
+  course?: string;
+  subject?: string;
+}
+
+export interface RandomPracticeState {
+  playedQuestionIds: string[];
+  correctQuestionIds: string[];
+  totalCorrect: number;
+  totalAnswered: number;
+  sessions: RandomPracticeSession[];
+}
+
 export interface AppDatabase {
   questions: Question[];
   readingTexts?: ReadingText[];
@@ -147,6 +169,8 @@ export interface AppDatabase {
   customDecks?: CustomDeck[];
   incorrectQuestionIds?: string[];
   theoryNotes?: TheoryNote[];
+  randomPractice?: RandomPracticeState;
+  randomPracticeBySubject?: Record<string, RandomPracticeState>;
 }
 
 export interface TheoryNote {
@@ -164,7 +188,7 @@ export interface TheoryNote {
 
 export type MemoryGameMode = 'FLASHCARDS' | 'MATCH' | 'QUIZ' | 'MULTI_SELECT';
 
-export type ViewType = 'HOME' | 'SUBJECTS' | 'TOPICS' | 'QUIZ' | 'ADMIN' | 'MEGA_QUIZ' | 'MIXED_QUIZ' | 'EXAM_SETUP' | 'FLASHCARDS_HOME' | 'FLASHCARDS_SUBJECTS' | 'FLASHCARDS_PLAY' | 'STATS' | 'PROGRESS' | 'CUSTOM_DECKS' | 'PROFILE';
+export type ViewType = 'HOME' | 'SUBJECTS' | 'TOPICS' | 'QUIZ' | 'ADMIN' | 'MEGA_QUIZ' | 'MIXED_QUIZ' | 'EXAM_SETUP' | 'FLASHCARDS_HOME' | 'FLASHCARDS_SUBJECTS' | 'FLASHCARDS_PLAY' | 'STATS' | 'PROGRESS' | 'CUSTOM_DECKS' | 'PROFILE' | 'RANDOM_PRACTICE';
 
 export type ExamMode = 'GENERAL' | 'CUSTOM';
 
@@ -176,6 +200,14 @@ export interface NavigationState {
   selectedDeckId?: string;
   mixedQuestions?: Question[];
   isMistakesPractice?: boolean;
+  isRandomPractice?: boolean;
+  randomPracticeMeta?: {
+    process?: string;
+    area?: AcademicArea;
+    course?: string;
+    subject?: string;
+    isMistakesReview?: boolean;
+  };
   examMode?: ExamMode;
   selectedExamSubjects?: string[];
   selectedExamWeeks?: number[];

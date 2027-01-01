@@ -68,6 +68,8 @@ const Navbar: React.FC<NavbarProps> = ({
         return 'Estadísticas y Progreso';
       case 'PROGRESS':
         return 'Progreso Semanal';
+      case 'RANDOM_PRACTICE':
+        return navState.selectedSubject ? `${navState.selectedSubject} / Práctica Aleatoria` : 'Práctica Aleatoria';
       case 'SUBJECTS':
         return navState.selectedCourse ? `${navState.selectedCourse}` : 'Materias';
       case 'TOPICS':
@@ -89,7 +91,7 @@ const Navbar: React.FC<NavbarProps> = ({
     }
   };
 
-  const isCursosActive = ['HOME', 'SUBJECTS', 'TOPICS'].includes(currentView);
+  const isCursosActive = ['HOME', 'SUBJECTS', 'TOPICS', 'RANDOM_PRACTICE'].includes(currentView);
   const isFlashcardsActive = ['FLASHCARDS_HOME', 'FLASHCARDS_SUBJECTS', 'FLASHCARDS_PLAY'].includes(currentView);
   const isExamActive = currentView === 'EXAM_SETUP';
   const isStatsActive = currentView === 'STATS';

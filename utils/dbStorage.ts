@@ -193,7 +193,9 @@ export function safeSaveToLocalStorage(db: AppDatabase): boolean {
           userProfile: db.userProfile,
           customDecks: (db.customDecks || []).map(d => ({ ...d, questions: [], readingTexts: [] })),
           savedExams: (db.savedExams || []).slice(-10), // Keep last 10 exams only in localStorage
-          incorrectQuestionIds: db.incorrectQuestionIds
+          incorrectQuestionIds: db.incorrectQuestionIds,
+          randomPractice: db.randomPractice,
+          randomPracticeBySubject: db.randomPracticeBySubject
         };
         localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(minimal));
         return true;

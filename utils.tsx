@@ -4,6 +4,18 @@ import { AREA_EXAM_CONFIGS, ACADEMIC_STRUCTURE } from './constants';
 import { Question, AppDatabase, AcademicArea, TargetArea, TopicResult } from './types';
 
 /**
+ * Unbiased Fisher-Yates shuffle that returns a new shuffled array.
+ */
+export function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/**
  * Safely renders a LaTeX math expression to an HTML string using KaTeX.
  */
 export function renderLatexToString(mathStr: string, isBlock: boolean = false): string | null {

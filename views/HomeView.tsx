@@ -50,46 +50,44 @@ const HomeView: React.FC<HomeViewProps> = ({
           )}
         </div>
         
-        <div>
-          {/* Card: Generar Examen (Simulacro oficial y personalizado) */}
-          <div 
-            onClick={() => onStartMegaQuiz('CUSTOM')}
-            className="relative overflow-hidden group cursor-pointer bg-gradient-to-br from-indigo-600 via-indigo-700 to-indigo-900 rounded-3xl p-5 sm:p-7 shadow-xl hover:shadow-2xl active:scale-[0.99] transition-all border border-indigo-400/30 text-white flex flex-col justify-between min-h-[200px]"
-          >
-            <div className="relative z-10 space-y-3">
-              <div className="flex items-center gap-2">
-                <span className="bg-white/20 text-white text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-wider backdrop-blur-sm border border-white/20">
-                  Simulacros Oficiales
-                </span>
-                <span className="text-xs font-bold text-indigo-200">
-                  Ceprunsa • Todas las Fases
-                </span>
-              </div>
-              <h3 className="text-xl sm:text-2xl md:text-3xl font-black text-white leading-tight">
-                Generar examen
-              </h3>
-              <p className="text-indigo-100/90 text-xs sm:text-sm leading-relaxed max-w-2xl">
-                Configura simulacros oficiales de 80 preguntas por semanas o elige materias específicas. Filtra por procesos anteriores o puntajes ponderados oficiales.
-              </p>
-            </div>
-
-            <div className="relative z-10 shrink-0 flex items-center justify-between pt-4 mt-2 border-t border-indigo-400/20">
-              <span className="text-xs font-bold text-indigo-200 uppercase tracking-wider">
-                80 Preguntas o Por Cursos
+        {/* Card: Generar Examen (Simulacro oficial y personalizado) */}
+        <div 
+          onClick={() => onStartMegaQuiz('CUSTOM')}
+          className="relative overflow-hidden group cursor-pointer bg-gradient-to-br from-indigo-600 via-indigo-700 to-indigo-900 rounded-3xl p-5 sm:p-7 shadow-xl hover:shadow-2xl active:scale-[0.99] transition-all border border-indigo-400/30 text-white flex flex-col md:flex-row md:items-center justify-between gap-5 min-h-[168px]"
+        >
+          <div className="relative z-10 space-y-2.5 max-w-2xl">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="bg-white/20 text-white text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-wider backdrop-blur-sm border border-white/20">
+                Simulacros Oficiales
               </span>
-              <span className="bg-white hover:bg-indigo-50 text-indigo-700 font-black px-5 py-2.5 sm:py-3 rounded-2xl text-xs sm:text-sm uppercase tracking-wider shadow-lg flex items-center gap-2 transition-all group-hover:scale-105 min-h-[42px]">
-                <span>Generar examen</span>
-                <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M14 5l7 7m0 0l-7 7m7-7H3" />
-                </svg>
+              <span className="text-xs font-bold text-indigo-200">
+                Ceprunsa • Todas las Fases
               </span>
             </div>
+            <h3 className="text-xl sm:text-2xl md:text-3xl font-black text-white leading-tight">
+              Generar examen
+            </h3>
+            <p className="text-indigo-100/90 text-xs sm:text-sm leading-relaxed">
+              Configura simulacros oficiales de 80 preguntas por semanas o elige materias específicas con puntajes ponderados oficiales.
+            </p>
+          </div>
 
-            <div className="absolute -bottom-6 -right-6 text-white opacity-10 pointer-events-none select-none">
-              <svg xmlns="http://www.w3.org/2000/svg" className="w-40 h-40" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          <div className="relative z-10 shrink-0 flex flex-row md:flex-col items-center md:items-end justify-between gap-3 pt-3 md:pt-0 border-t md:border-t-0 border-indigo-400/20">
+            <span className="text-xs font-bold text-indigo-200 uppercase tracking-wider">
+              80 Preguntas o Por Cursos
+            </span>
+            <span className="bg-white hover:bg-indigo-50 text-indigo-700 font-black px-5 sm:px-6 py-2.5 sm:py-3 rounded-2xl text-xs sm:text-sm uppercase tracking-wider shadow-lg flex items-center gap-2 transition-all group-hover:scale-105 min-h-[42px] shrink-0">
+              <span>Generar</span>
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M14 5l7 7m0 0l-7 7m7-7H3" />
               </svg>
-            </div>
+            </span>
+          </div>
+
+          <div className="absolute -bottom-6 -right-6 text-white opacity-10 pointer-events-none select-none">
+            <svg xmlns="http://www.w3.org/2000/svg" className="w-44 h-44" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
           </div>
         </div>
       </div>
